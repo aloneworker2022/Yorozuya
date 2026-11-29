@@ -1105,7 +1105,7 @@
     //   做法：表面朝向改用「同一塊表面（乳房／身體分開、不跨前後疊）上一個窗格的平面擬合」算坡度（窗格約 1.3 人偶單位，2×／3× 一樣大），
     //   光從左上前方、正面朝前的面一定亮（以前門檻剛好卡在正面，稍微往右斜就暗＝胸口一大塊）；投影只算下巴、乳房、手臂那種大凸出。
     ex = ex || {};
-    const SK = skin, SH = skinShadow(SK);
+    const SK = skin, SH = skinShadow(SK), SH2 = skinShadow(SH, .86, -8, 1.12);   // SH2：乳房下面貼著胸廓那道更深的陰影
     const AR = [Math.round(SK[0] * .86), Math.round(SK[1] * .6), Math.round(SK[2] * .62)], NP = [Math.round(SK[0] * .78), Math.round(SK[1] * .5), Math.round(SK[2] * .54)];
     const AR2 = skinShadow(AR, .86, -6, 1.1), NAV = skinShadow(SK, .72, -16, 1.4);   // 肚臍：比陰影再深一點
     const near = (i, c, t) => Math.abs(px[i] - c[0]) <= t && Math.abs(px[i + 1] - c[1]) <= t && Math.abs(px[i + 2] - c[2]) <= t;
@@ -1130,7 +1130,16 @@
     for (let k = 0; k < n; k++) if (kind[k] && Number.isFinite(depth[k])) D[k] = depth[k] * 32 + Math.floor(k / W) / K;
     const seg = new Uint8Array(n);   // 1 身體、2 乳房（坡度不跨這條界線抹）
     for (let k = 0; k < n; k++) if (kind[k]) seg[k] = bust && bust[k] >= 1 && bust[k] <= 3 ? 2 : 1;
-    const R = Math.max(2, Math.round(1.3 * K)), LIT = .45, LIT_B = .6;   // 乳房門檻高一點：下面那一彎轉到背光（看得出圓）
+    // 2026-11-29 第二版（使用者：上胸輪廓不對）：上胸不畫輪廓線、不因為旁邊疊著乳房就變暗（上緣跟胸口是平順接上去的）
+    let arX = 0, arC = 0;   // 左右兩顆的分界：乳暈的平均 x
+    for (let k = 0; k < n; k++) if (kind[k] === 3 || kind[k] === 4) { arX += k % W; arC++; }
+    arX = arC ? arX / arC : W / 2;
+    // 「上胸」＝每邊乳房由上往下的前 55%（用乳房自己的高度：木瓜型乳暈很低，不能用乳暈切）
+    const bTop = [1e9, 1e9], bBot = [-1, -1];
+    for (let k = 0; k < n; k++) if (kind[k] && bust && bust[k] >= 1 && bust[k] <= 3) { const sd = k % W < arX ? 0 : 1, y = Math.floor(k / W); if (y < bTop[sd]) bTop[sd] = y; if (y > bBot[sd]) bBot[sd] = y; }
+    const upper = (x, y) => { const sd = x < arX ? 0 : 1; return bBot[sd] >= 0 && y < bTop[sd] + .55 * (bBot[sd] - bTop[sd]); };
+    const R = Math.max(2, Math.round(1.3 * K)), LIT = .45, LIT_B = .38;
+    const LB = (() => { const v = [-.12, -.62, .78], m = Math.hypot(...v); return v.map((x) => x / m); })();   // 乳房門檻高一點：下面那一彎轉到背光（看得出圓）
     const tone = new Uint8Array(n);   // 1 亮、2 暗
     // 投影：往光的方向（畫面上左上）一格一格走，光線每走一格往鏡頭升 rise；路上有東西比光線高（更靠近鏡頭）＝被擋住
     const lxy = Math.hypot(L[0], L[1]), sdx = L[0] / lxy, sdy = L[1] / lxy, rise = 1.65 * L[2] / lxy / K, STEPS = Math.round(6 * K), BIAS = 2.6;
@@ -1163,7 +1172,9 @@
       const gx = sxx ? sxd / sxx : 0, gy = syy ? syd / syy : 0;   // 每一格畫面 D 變多少
       // 世界坡度＝gx·K/1.65；外框（旁邊是空的）再往外推，輪廓那一圈朝外
       let nn = [-gx * K / 1.65 + ox * .35, -gy * K / 1.65 + oy * .35, 1]; const m = Math.hypot(...nn); nn = nn.map((v) => v / m);
-      const lit = !behind && nn[0] * L[0] + nn[1] * L[1] + nn[2] * L[2] > (sg === 2 ? LIT_B : LIT) && !castShadow(x, y, d0, k);
+      const up = upper(x, y); if (behind && up) behind = false;
+      const LL = sg === 2 ? LB : L;   // 乳房用偏正上方的光：明暗交界是一道弧（下半圓），內側上半不會長出一條暗線
+      const lit = !behind && nn[0] * LL[0] + nn[1] * LL[1] + nn[2] * LL[2] > (sg === 2 ? LIT_B : LIT) && !castShadow(x, y, d0, k);
       tone[k] = lit ? 1 : 2;
     }
     // 陰影成塊：上下左右（皮膚格）有 3 格以上跟自己不同階 → 併過去（跑兩次）
@@ -1205,11 +1216,27 @@
       }
     }
     // 鎖骨線：線本身＋正下方一格（窄陰影）；乳房輪廓（外側、下緣）一格
-    for (let k = 0; k < n; k++) if (line[k] && kind[k] === 1) { tone[k] = 2; if (line[k] === 1 && k + W < n && kind[k + W] === 1 && !line[k + W]) tone[k + W] = 2; }
+    for (let k = 0; k < n; k++) if (line[k] && kind[k] === 1) {
+      if (line[k] === 2 && upper(k % W, Math.floor(k / W))) continue;   // 乳房輪廓只畫下半（外側下半＋下緣）
+      tone[k] = 2; if (line[k] === 1 && k + W < n && kind[k + W] === 1 && !line[k + W]) tone[k + W] = 2;
+    }
+    // 2026-11-29 使用者：下面再加深一階——乳房下緣貼著胸廓那一道（乳房下面往下約 0.8 人偶單位）＋乳房下緣輪廓用更深的陰影色
+    {
+      const DEEP = Math.max(2, Math.round(.8 * K));
+      for (let y = 0; y < Hh; y++) for (let x = 0; x < W; x++) {
+        const k = y * W + x; if (kind[k] !== 1 || seg[k] !== 1 || tone[k] !== 2) continue;
+        for (let t = 1; t <= DEEP; t++) {
+          const yy = y - t; if (yy < 0) break; const j = yy * W + x;
+          if (!kind[j]) break;
+          if (seg[j] === 2) { if (!upper(x, yy) && D[j] > D[k] + .4) tone[k] = 3; break; }
+        }
+      }
+      for (let k = 0; k < n; k++) if (line[k] === 2 && tone[k] === 2 && k + W < n && seg[k + W] === 1) tone[k] = 3;   // 下緣（下面就是胸廓）那段輪廓
+    }
     for (let k = 0; k < n; k++) {
       const t = kind[k]; if (!t) continue;
       const i = k * 4, lit = tone[k] === 1;
-      const col = t === 5 ? NAV : t === 3 ? (lit ? AR : AR2) : t === 4 ? NP : lit ? SK : SH;   // t 2（原本的輪廓線）也照亮暗面上色，不畫線
+      const col = t === 5 ? NAV : t === 3 ? (lit ? AR : AR2) : t === 4 ? NP : lit ? SK : tone[k] === 3 ? SH2 : SH;   // t 2（原本的輪廓線）也照亮暗面上色，不畫線
       px[i] = col[0]; px[i + 1] = col[1]; px[i + 2] = col[2]; px[i + 3] = 255;
     }
     return tone;
