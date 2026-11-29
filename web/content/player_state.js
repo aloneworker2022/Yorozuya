@@ -166,9 +166,11 @@ export function teaseBlockReason(player) {
  * 挑逗後累積興奮；達標則射精。
  * @returns {{ player, climaxed: boolean, spentCc: number, line: string }}
  */
+/** 2026-11-29 使用者：調戲不要那麼容易射精——每下的興奮乘 0.4（約多摸 2.5 倍才射），隨機進位保持整數（揉陰唇 4 → 平均 1.6）。 */
+export const TEASE_CLIMAX_K = 0.4;
 export function applyTeaseClimax(player, actId) {
   const p = ensurePlayer(player);
-  const add = CLIMAX_BY_ACT[actId] || 2;
+  const raw = (CLIMAX_BY_ACT[actId] || 2) * TEASE_CLIMAX_K, add = Math.floor(raw) + (Math.random() < raw - Math.floor(raw) ? 1 : 0);
   p.climax = clamp(p.climax + add, 0, climaxMax());
   p.lastTeaseAt = Date.now();
   if (p.climax < climaxMax()) {

@@ -101,7 +101,8 @@ import {
   spendSemen,
   semenMaxCc,
   kidneyCheck,
-} from "./player_state.js?v=12";
+  climaxMax,
+} from "./player_state.js?v=13";
 import { ensureOpenness, getOpenness } from "./openness.js?v=2";
 import { occupantOf, savedOccupant, blocksSummon, roomFullText as roomFullLine } from "./room_occupancy.js?v=2";
 import {
@@ -488,7 +489,9 @@ function skinRgbOf(who) {
   if (/白皙/.test(t)) return [246, 214, 192];
   return [242, 204, 177];
 }
-window.RoomLookProvider = () => (girl ? { look: girl.look || null, outfit: wornOutfit(girl), undressStage: undressStage(girl), belly: Preg.bellyOf(girl), wife: isWifeStage(girl.stage), tier: touchTierOf(girl.stage), angry: girlAngryNow(girl), happy: (Number(girl._happyUntil) || 0) > Date.now(), fingerIn: girl.bodyState?.organs?.vagina?.stuffed === "fingers", ...fingerMood(girl), ...teaseReactLook(girl), squirtSeq: Number(girl.bodyState?.squirt?.seq) || 0, collapsed: isCollapsed(girl), stunned: inSpasm(girl) || stunTier(effectiveStun(girl, "")) === "stun", ...(shadowSkinOn() ? { skin: skinRgbOf(girl) } : {}), posture: postureOf(girl) } : null);
+/** 2026-11-29 玩家興奮 0～1（聊天畫面下方的陰莖照這個勃起，pov_penis.js）。 */
+function playerExciteRatio() { try { const p = ensurePlayer(player); return Math.max(0, Math.min(1, (Number(p.climax) || 0) / Math.max(1, climaxMax()))); } catch { return 0; } }
+window.RoomLookProvider = () => (girl ? { look: girl.look || null, outfit: wornOutfit(girl), undressStage: undressStage(girl), belly: Preg.bellyOf(girl), wife: isWifeStage(girl.stage), tier: touchTierOf(girl.stage), angry: girlAngryNow(girl), happy: (Number(girl._happyUntil) || 0) > Date.now(), fingerIn: girl.bodyState?.organs?.vagina?.stuffed === "fingers", ...fingerMood(girl), ...teaseReactLook(girl), squirtSeq: Number(girl.bodyState?.squirt?.seq) || 0, collapsed: isCollapsed(girl), stunned: inSpasm(girl) || stunTier(effectiveStun(girl, "")) === "stun", ...(shadowSkinOn() ? { skin: skinRgbOf(girl) } : {}), posture: postureOf(girl), excite: playerExciteRatio() } : null);
 
 // ---------------------------------------------------------------- 房間活動（room_activity.js，房間層執行）
 // 她在房間裡做什麼由 room_character.js 依這裡給的情境挑；開始／定下來的事件回寫到 girl.roomActivity

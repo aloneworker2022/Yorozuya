@@ -1,0 +1,155 @@
+/* 聊天畫面中間下方的陰莖（2026-11-29 使用者：畫面中間下方畫一隻陰莖，會根據興奮度勃起）。
+   玩家第一人稱往下看自己：一個小 3D 模型（兩段膠囊的莖＋龜頭＋陰囊＋一撮陰毛），每格沿視線 ray march，
+   肉色＋一階陰影（光從左上前方，跟聊天人偶同一個方向），外框深一階（疊在她身上才看得出來）。
+   勃起＝RoomLookProvider().excite（玩家興奮／上限，0～1）：0 軟軟垂著、包皮蓋住龜頭；越高越往前抬、變長變粗；
+   全勃起往上翹、龜頭整個露出來、偶爾一跳。興奮會自己慢慢掉（player_state decayPlayerIdle），陰莖也跟著慢慢軟。
+   只在一般聊天顯示人偶（#chat-shadow）時出現；立繪模式、做愛畫面（有自己的陰莖）不畫。不擋觸控。 */
+(function () {
+  'use strict';
+  const W = 180, H = 214, BX = 90, BY = 120, PX = 9.5;   // 畫布（格）；根部在畫布上的位置；每人偶單位幾格
+  const PITCH = 30 * Math.PI / 180;                   // 往下看的角度（太陡的話垂下來的會被壓成一小截）
+  const F = [0, Math.cos(PITCH), -Math.sin(PITCH)], U = [0, Math.sin(PITCH), Math.cos(PITCH)];   // 視線、畫面上方（世界：x 右、y 往前、z 往上）
+  const L = norm([-.5, -.45, .75]);                   // 光（世界）：左、從玩家這一側、上（垂下來那根朝著玩家的那面要亮）
+  const SK = [222, 170, 140], GL = [214, 126, 132], SC = [204, 148, 124], HAIR = [46, 36, 44];
+  const SH = shadeOf(SK), GL_SH = shadeOf(GL), SC_SH = shadeOf(SC), OUT = [112, 70, 66], MEAT = [150, 70, 84];
+
+  function norm(v) { const m = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / m, v[1] / m, v[2] / m]; }
+  /** 陰影色：色相往紅紫偏、明度降、彩度稍高（跟 chat_shadow 的 skinShadow 同一套）。 */
+  function shadeOf(c, dv = .82, dh = -12, ds = 1.25) {
+    const r = c[0] / 255, g = c[1] / 255, b = c[2] / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+    let h = !d ? 0 : mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; h *= 60; if (h < 0) h += 360;
+    const v = mx * dv, sat = Math.min(.85, Math.max(.08, (mx ? d / mx : 0) * ds)), hh = ((h + dh) % 360 + 360) % 360;
+    const C = v * sat, X = C * (1 - Math.abs((hh / 60) % 2 - 1)), m = v - C, sx = Math.floor(hh / 60);
+    const [r1, g1, b1] = [[C, X, 0], [X, C, 0], [0, C, X], [0, X, C], [X, 0, C], [C, 0, X]][sx % 6];
+    return [Math.round((r1 + m) * 255), Math.round((g1 + m) * 255), Math.round((b1 + m) * 255)];
+  }
+  const lerp = (a, b, t) => a + (b - a) * t, ease = (t) => t * t * (3 - 2 * t), clamp01 = (t) => Math.max(0, Math.min(1, t));
+  function capsule(p, a, b, r) {
+    const ba = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], pa = [p[0] - a[0], p[1] - a[1], p[2] - a[2]];
+    const h = clamp01((pa[0] * ba[0] + pa[1] * ba[1] + pa[2] * ba[2]) / (ba[0] * ba[0] + ba[1] * ba[1] + ba[2] * ba[2]));
+    return [Math.hypot(pa[0] - ba[0] * h, pa[1] - ba[1] * h, pa[2] - ba[2] * h) - r, h];
+  }
+  const sphere = (p, c, r) => Math.hypot(p[0] - c[0], p[1] - c[1], p[2] - c[2]) - r;
+  const ellip = (p, c, rr) => { const q = [(p[0] - c[0]) / rr[0], (p[1] - c[1]) / rr[1], (p[2] - c[2]) / rr[2]]; const k = Math.hypot(q[0], q[1], q[2]); return (k - 1) * Math.min(rr[0], rr[1], rr[2]); };
+  const smin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * .25; };
+  const dirOf = (deg) => { const a = deg * Math.PI / 180; return [0, Math.sin(a), -Math.cos(a)]; };   // 0°＝直直往下垂、90°＝往前、>90° 往上翹
+
+  /** 這個勃起度的形狀。e：0～1；th：一跳（0～1）。 */
+  function shape(e, th) {
+    const k = ease(e), a1 = lerp(34, 126, k), a2 = lerp(4, 126, k) + th * 6;   // 軟：根部稍微往前、整根往下垂；硬：一直線往上翹
+    const len = lerp(5.2, 12.4, k), r = lerp(1.32, 1.72, k) * (1 + th * .03), d1 = dirOf(a1), d2 = dirOf(a2);
+    const base = [0, .15, 0], mid = [base[0] + d1[0] * len * .45, base[1] + d1[1] * len * .45, base[2] + d1[2] * len * .45];
+    const tip = [mid[0] + d2[0] * len * .55, mid[1] + d2[1] * len * .55, mid[2] + d2[2] * len * .55];
+    const bare = ease(clamp01((e - .38) / .4));   // 龜頭露出來多少（包皮往後退）
+    const gl = r * 1.55, gc = [tip[0] - d2[0] * gl * .45, tip[1] - d2[1] * gl * .45, tip[2] - d2[2] * gl * .45];
+    const sag = lerp(.75, .15, k);
+    return { base, mid, tip, r, d2, bare, gl, gc, gr: r * lerp(1.0, 1.14, bare),
+      balls: [[-1.05, -.6, -1.7 - sag], [1.05, -.6, -1.8 - sag]], br: lerp(1.6, 1.45, k) };
+  }
+  /** 三層分開算（陰莖永遠畫在最前面：從上往下看，垂下來的陰莖蓋在陰囊前面）：回傳 [距離, 部位]，1 莖、2 龜頭、3 陰囊、4 陰毛。 */
+  function sdfPenis(p, S) {
+    const s1 = capsule(p, S.base, S.mid, S.r), s2 = capsule(p, S.mid, S.tip, S.r);
+    let d = Math.min(s1[0], s2[0]);   // 兩段直接接（smin 會在接縫撐出一圈凸起）
+    const gd = capsule(p, S.gc, S.tip, S.gr * .92)[0];   // 龜頭：前端稍微寬一點（冠狀溝那圈凸起）；包皮蓋著時跟莖差不多粗
+    if (s2[1] > .55) d = Math.min(d, gd);
+    const segL = Math.max(.01, Math.hypot(S.tip[0] - S.mid[0], S.tip[1] - S.mid[1], S.tip[2] - S.mid[2]));
+    return [d, s2[1] > 1 - (S.gl / segL) * (.22 + .78 * S.bare) ? 2 : 1];
+  }
+  const sdfBalls = (p, S) => [smin(sphere(p, S.balls[0], S.br), sphere(p, S.balls[1], S.br), .9), 3];
+  const sdfHair = (p) => [ellip(p, [0, -.45, .75], [1.9, .55, 1.0]), 4];
+  const LAYERS = [sdfPenis, sdfBalls];   // 陰毛（sdfHair）試過：只露出兩側幾個黑點像雜點，先不畫
+  function render(e, th) {
+    const S = shape(e, th), img = new ImageData(W, H), px = img.data, dep = new Float32Array(W * H).fill(-1e9), prt = new Uint8Array(W * H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const sx = (x + .5 - BX) / PX, sy = (BY - y - .5) / PX;
+      const o = [sx - F[0] * 30 + U[0] * sy, -F[1] * 30 + U[1] * sy, -F[2] * 30 + U[2] * sy];
+      let t = 0, hit = false, part = 0, fn = null;
+      for (const sdf of LAYERS) {   // 前面那層打到就不看後面的
+        t = 0;
+        for (let i = 0; i < 70 && t < 60; i++) {
+          const p = [o[0] + F[0] * t, o[1] + F[1] * t, o[2] + F[2] * t], [d, pt] = sdf(p, S);
+          if (d < .02) { hit = true; part = pt; break; }
+          t += Math.max(d, .02);
+        }
+        if (hit) { fn = sdf; break; }
+      }
+      if (!hit) continue;
+      const sdf = fn, p = [o[0] + F[0] * t, o[1] + F[1] * t, o[2] + F[2] * t], h = .03;
+      const n = norm([sdf([p[0] + h, p[1], p[2]], S)[0] - sdf([p[0] - h, p[1], p[2]], S)[0], sdf([p[0], p[1] + h, p[2]], S)[0] - sdf([p[0], p[1] - h, p[2]], S)[0], sdf([p[0], p[1], p[2] + h], S)[0] - sdf([p[0], p[1], p[2] - h], S)[0]]);
+      const lit = n[0] * L[0] + n[1] * L[1] + n[2] * L[2] > .28;
+      let c = part === 2 ? (lit ? GL : GL_SH) : part === 3 ? (lit ? SC : SC_SH) : part === 4 ? HAIR : lit ? SK : SH;
+      if (part === 2 && S.bare > .5) {   // 尿道口：龜頭最前端一小點
+        const q = [p[0] - S.tip[0], p[1] - S.tip[1], p[2] - S.tip[2]], along = q[0] * S.d2[0] + q[1] * S.d2[1] + q[2] * S.d2[2];
+        if (along > -S.r * .35 && Math.abs(p[0] - S.tip[0]) < .22) c = MEAT;
+      }
+      const k = (y * W + x) * 4; px[k] = c[0]; px[k + 1] = c[1]; px[k + 2] = c[2]; px[k + 3] = 255;
+      dep[y * W + x] = -t; prt[y * W + x] = part;
+    }
+    // 外框：旁邊是空的、或是更遠的別的部位（陰莖疊在陰囊前面）→ 深一階的線（陰毛不描）
+    const out = new Uint8Array(W * H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x; if (!px[i * 4 + 3] || prt[i] === 4) continue;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const xx = x + dx, yy = y + dy, j = yy * W + xx;
+        if (xx < 0 || yy < 0 || xx >= W || yy >= H || !px[j * 4 + 3]) { out[i] = 1; break; }
+        if ((prt[i] <= 2) !== (prt[j] <= 2) && prt[j] !== 4 && prt[i] <= 2) { out[i] = 1; break; }   // 陰莖疊在陰囊前面：陰莖那一邊描線
+      }
+    }
+    for (let i = 0; i < W * H; i++) if (out[i]) { px[i * 4] = OUT[0]; px[i * 4 + 1] = OUT[1]; px[i * 4 + 2] = OUT[2]; }
+    return img;
+  }
+
+  // ---------------------------------------------------------------- 畫面
+  // 勃起度分 21 階（0、0.05…1），每階算一次存起來（一階 0.2～0.4 秒）；全硬時那一跳用 CSS 縮放，不重算
+  const STEPS = 20, frames = new Map();
+  let el = null, ctx = null, shownQ = -1, cur = -1, raf = 0, lastT = 0, busyUntil = 0;
+  function ensureEl() {
+    if (el) return el;
+    const sheet = document.getElementById('portrait-sheet'), cs = document.getElementById('chat-shadow'); if (!sheet || !cs) return null;   // 聊天人偶還沒建好就等下一輪
+    el = document.createElement('canvas'); el.id = 'pov-penis'; el.width = W; el.height = H; el.hidden = true;
+    el.setAttribute('aria-hidden', 'true');
+    el.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);transform-origin:50% 56%;z-index:1;pointer-events:none;image-rendering:pixelated';
+    cs.after(el); ctx = el.getContext('2d');   // 放在聊天人偶後面（同一層、疊在她前面；對話框照舊在最上面）
+    return el;
+  }
+  function want() {
+    const sheet = document.getElementById('portrait-sheet'), cs = document.getElementById('chat-shadow');
+    if (!sheet || sheet.hidden || !cs || cs.hidden || cs.classList.contains('cs-out') || sheet.classList.contains('portrait-mode')) return null;
+    if (document.getElementById('portrait-img')?.dataset.sexStep) return null;
+    let s = null; try { s = typeof window.RoomLookProvider === 'function' ? window.RoomLookProvider() : null; } catch { s = null; }
+    return s && typeof s.excite === 'number' ? s : null;
+  }
+  /** 一格＝聊天人偶一格的螢幕大小；根部（陰囊下緣）在對話框上緣上面一點，畫面正中間。 */
+  function place() {
+    const dc = document.querySelector('#chat-shadow canvas'), r = dc && dc.getBoundingClientRect();
+    const k = r && r.height && dc.height ? Math.min(r.width / dc.width, r.height / dc.height) : 1.2;
+    const box = document.getElementById('talk-box'), T = box ? box.getBoundingClientRect().top : window.innerHeight * .8;
+    el.style.width = W * k + 'px'; el.style.height = H * k + 'px';
+    el.style.top = Math.round(T - H * k + 22 * k) + 'px';
+  }
+  function frameOf(q) {
+    let f = frames.get(q);
+    if (!f && performance.now() >= busyUntil) { const t0 = performance.now(); f = render(q / STEPS, 0); frames.set(q, f); busyUntil = performance.now() + (performance.now() - t0) * .5; }   // 一階一階算，中間讓主執行緒喘口氣
+    return f;
+  }
+  function tick(t) {
+    raf = 0;
+    const s = want();
+    if (!s) { if (!el.hidden) el.hidden = true; return; }
+    const target = clamp01(s.excite);
+    if (cur < 0) cur = target;
+    const dt = lastT ? Math.min(.25, (t - lastT) / 1000) : 0; lastT = t;
+    cur += Math.sign(target - cur) * Math.min(Math.abs(target - cur), dt * (target > cur ? .8 : .35));   // 硬得快、軟得慢
+    const q = Math.round(cur * STEPS);
+    if (q !== shownQ) { const f = frameOf(q); if (f) { ctx.putImageData(f, 0, 0); shownQ = q; } }
+    if (el.hidden && shownQ >= 0) el.hidden = false;
+    const th = cur > .72 ? Math.max(0, Math.sin(t / 1000 * 2 * Math.PI / 1.3) - .86) / .14 : 0;   // 全硬時偶爾一跳
+    el.style.transform = 'translateX(-50%)' + (th > 0 ? ` scale(${1 + th * .025},${1 + th * .05})` : '');
+    place();
+    raf = requestAnimationFrame(tick);
+  }
+  function poll() { if (!ensureEl()) return; if (!raf && want()) { lastT = 0; raf = requestAnimationFrame(tick); } }
+  if (globalThis.__POV_PENIS_HEADLESS) { Object.assign(globalThis.__POV_PENIS_HEADLESS, { render, W, H }); return; }
+  setInterval(poll, 250);
+  window.PovPenis = { render };
+})();
