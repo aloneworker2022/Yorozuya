@@ -8509,6 +8509,18 @@ function datingStages() {
   return new Set(["girlfriend", "passionate", "lover"]);
 }
 
+function romanceInv() {
+  return window.YorozuyaInventory ? window.YorozuyaInventory.get() : playerInv();
+}
+
+function consumeRomanceItem(kind) {
+  if (window.YorozuyaInventory) return window.YorozuyaInventory.consume(kind);
+  const inv = playerInv();
+  if ((inv[kind] | 0) < 1) return false;
+  inv[kind] -= 1;
+  return true;
+}
+
 function canClaimBouquet() {
   if (!girl) return { ok: false, why: "尚無對象" };
   const stage = girl.stage || "stranger";
@@ -8530,7 +8542,7 @@ function canClaimRing() {
 
 function canConfessGirl() {
   if (!girl || !sheetOpen() || talkBusy || sceneOpen()) return false;
-  const inv = playerInv();
+  const inv = romanceInv();
   return (girl.stage || "") === "close_friend"
     && (girl.affection || 0) >= (STAGE_AT.girlfriend ?? 200)
     && (inv.bouquet | 0) >= 1;
@@ -8538,7 +8550,7 @@ function canConfessGirl() {
 
 function canProposeGirl() {
   if (!girl || !sheetOpen() || talkBusy || sceneOpen()) return false;
-  const inv = playerInv();
+  const inv = romanceInv();
   return datingStages().has(girl.stage || "") && (inv.ring | 0) >= 1;
 }
 
@@ -8715,8 +8727,7 @@ async function doConfess() {
     refreshTalkActs();
     return;
   }
-  const inv = playerInv();
-  inv.bouquet = Math.max(0, (inv.bouquet | 0) - 1);
+  if (!consumeRomanceItem("bouquet")) return;
   talkBusy = true;
   setTalkEnabled(false);
   refreshTalkActs();
@@ -8733,7 +8744,7 @@ async function doConfess() {
     girl.affection = STAGE_AT.girlfriend ?? 200;
   }
   syncStage(girl);
-  pushDebug(`告白成功 → 女友（花束 −1，剩 ×${inv.bouquet}）`);
+  pushDebug(`告白成功 → 女友（花束 −1，剩 ×${romanceInv().bouquet}）`);
   girl.lastMark = "告白成功";
   rememberChat();
   persistRoom();
@@ -8757,11 +8768,9 @@ async function doPropose() {
   talkBusy = true;
   setTalkEnabled(false);
   refreshTalkActs();
-  const inv = playerInv();
   let ringGone = false;
   if (Math.random() < 0.5) {
-    inv.ring = Math.max(0, (inv.ring | 0) - 1);
-    ringGone = true;
+    ringGone = consumeRomanceItem("ring");
   }
   const chance = Math.min(1, (girl.affection || 0) / ((STAGE_AT.girlfriend ?? 200) * 2));
   const ok = Math.random() < chance;

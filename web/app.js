@@ -213,6 +213,21 @@ function expLv(k) {
 window.YorozuyaGrowth = {
   level(key) { return expLv(key); },
 };
+// 房間告白／求婚共用商店背包；不讀房間沙盒的道具副本。
+window.YorozuyaInventory = {
+  get() {
+    if (!state || bootFailed) return { bouquet: 0, ring: 0 };
+    return { bouquet: state.inventory?.bouquet | 0, ring: state.inventory?.ring | 0 };
+  },
+  consume(kind) {
+    if (!state || bootFailed || !["bouquet", "ring"].includes(kind)) return false;
+    if ((state.inventory?.[kind] | 0) < 1) return false;
+    state.inventory[kind] -= 1;
+    dirty = true; scheduleSave();
+    renderInventory();
+    return true;
+  },
+};
 // 房間腎虧送醫：醫藥費從這裡扣主遊戲金幣（可扣到負）。存檔還沒好就回 false，房間會先記帳。
 window.YorozuyaWallet = {
   gold() { return state && !bootFailed ? Number(state.gold) || 0 : NaN; },
