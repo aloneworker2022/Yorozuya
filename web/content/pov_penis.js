@@ -6,10 +6,15 @@
    只在一般聊天顯示人偶（#chat-shadow）時出現；立繪模式、做愛畫面（有自己的陰莖）不畫。不擋觸控。 */
 (function () {
   'use strict';
-  const W = 180, H = 214, BX = 90, BY = 120, PX = 9.5;   // 畫布（格）；根部在畫布上的位置；每人偶單位幾格
-  const PITCH = 30 * Math.PI / 180;                   // 往下看的角度（太陡的話垂下來的會被壓成一小截）
-  const F = [0, Math.cos(PITCH), -Math.sin(PITCH)], U = [0, Math.sin(PITCH), Math.cos(PITCH)];   // 視線、畫面上方（世界：x 右、y 往前、z 往上）
-  const L = norm([-.5, -.45, .75]);                   // 光（世界）：左、從玩家這一側、上（垂下來那根朝著玩家的那面要亮）
+  // 2026-11-29 第二版（使用者：在螢幕底端、半透明；由上往下看自己的陰莖——軟的朝下垂、接著勃起伸直、最後往上翹）：
+  //   透視鏡頭＝玩家的眼睛（根部正上方 34 單位、稍微後面），往前下方看；根部壓在畫布最下緣（陰囊在螢幕外）。
+  //   世界：x 右、y 往前（往她那邊）、z 往上。
+  const W = 180, H = 150, FOV = 34 * Math.PI / 180, ASP = W / H;
+  const E = [0, -3, 34];
+  const F = (() => { const a = -Math.atan2(34, 3) + Math.atan(.94 * Math.tan(FOV / 2)); return [0, Math.cos(a), Math.sin(a)]; })();   // 根部落在畫面下緣往上一點（sy＝−0.94）
+  const R = [1, 0, 0], U = [0, -F[2], F[1]];
+  const TV = Math.tan(FOV / 2), TH = TV * ASP;
+  const L = norm([-.45, -.3, .85]);                   // 光（世界）：左上、從玩家這一側
   const SK = [222, 170, 140], GL = [214, 126, 132], SC = [204, 148, 124], HAIR = [46, 36, 44];
   const SH = shadeOf(SK), GL_SH = shadeOf(GL), SC_SH = shadeOf(SC), OUT = [112, 70, 66], MEAT = [150, 70, 84];
 
@@ -36,11 +41,13 @@
 
   /** 這個勃起度的形狀。e：0～1；th：一跳（0～1）。 */
   function shape(e, th) {
-    const k = ease(e), a1 = lerp(34, 126, k), a2 = lerp(4, 126, k) + th * 6;   // 軟：根部稍微往前、整根往下垂；硬：一直線往上翹
+    // 0～0.7：從往下垂（4°）抬到往前伸直（90°），同時變長變粗；0.7～1：往上翹到 128°
+    const k = ease(clamp01(e / .7)), up = ease(clamp01((e - .7) / .3));
+    const a2 = lerp(4, 90, k) + 38 * up + th * 6, a1 = Math.min(a2 + lerp(26, 0, k), lerp(30, 90, k) + 38 * up);
     const len = lerp(5.2, 12.4, k), r = lerp(1.32, 1.72, k) * (1 + th * .03), d1 = dirOf(a1), d2 = dirOf(a2);
     const base = [0, .15, 0], mid = [base[0] + d1[0] * len * .45, base[1] + d1[1] * len * .45, base[2] + d1[2] * len * .45];
     const tip = [mid[0] + d2[0] * len * .55, mid[1] + d2[1] * len * .55, mid[2] + d2[2] * len * .55];
-    const bare = ease(clamp01((e - .38) / .4));   // 龜頭露出來多少（包皮往後退）
+    const bare = ease(clamp01((e - .3) / .4));    // 龜頭露出來多少（包皮往後退）
     const gl = r * 1.55, gc = [tip[0] - d2[0] * gl * .45, tip[1] - d2[1] * gl * .45, tip[2] - d2[2] * gl * .45];
     const sag = lerp(.75, .15, k);
     return { base, mid, tip, r, d2, bare, gl, gc, gr: r * lerp(1.0, 1.14, bare),
@@ -61,20 +68,20 @@
   function render(e, th) {
     const S = shape(e, th), img = new ImageData(W, H), px = img.data, dep = new Float32Array(W * H).fill(-1e9), prt = new Uint8Array(W * H);
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      const sx = (x + .5 - BX) / PX, sy = (BY - y - .5) / PX;
-      const o = [sx - F[0] * 30 + U[0] * sy, -F[1] * 30 + U[1] * sy, -F[2] * 30 + U[2] * sy];
+      const sx = ((x + .5) / W * 2 - 1) * TH, sy = (1 - (y + .5) / H * 2) * TV;
+      const dir = norm([F[0] + R[0] * sx + U[0] * sy, F[1] + R[1] * sx + U[1] * sy, F[2] + R[2] * sx + U[2] * sy]), o = E;
       let t = 0, hit = false, part = 0, fn = null;
       for (const sdf of LAYERS) {   // 前面那層打到就不看後面的
         t = 0;
-        for (let i = 0; i < 70 && t < 60; i++) {
-          const p = [o[0] + F[0] * t, o[1] + F[1] * t, o[2] + F[2] * t], [d, pt] = sdf(p, S);
+        for (let i = 0; i < 90 && t < 80; i++) {
+          const p = [o[0] + dir[0] * t, o[1] + dir[1] * t, o[2] + dir[2] * t], [d, pt] = sdf(p, S);
           if (d < .02) { hit = true; part = pt; break; }
           t += Math.max(d, .02);
         }
         if (hit) { fn = sdf; break; }
       }
       if (!hit) continue;
-      const sdf = fn, p = [o[0] + F[0] * t, o[1] + F[1] * t, o[2] + F[2] * t], h = .03;
+      const sdf = fn, p = [o[0] + dir[0] * t, o[1] + dir[1] * t, o[2] + dir[2] * t], h = .03;
       const n = norm([sdf([p[0] + h, p[1], p[2]], S)[0] - sdf([p[0] - h, p[1], p[2]], S)[0], sdf([p[0], p[1] + h, p[2]], S)[0] - sdf([p[0], p[1] - h, p[2]], S)[0], sdf([p[0], p[1], p[2] + h], S)[0] - sdf([p[0], p[1], p[2] - h], S)[0]]);
       const lit = n[0] * L[0] + n[1] * L[1] + n[2] * L[2] > .28;
       let c = part === 2 ? (lit ? GL : GL_SH) : part === 3 ? (lit ? SC : SC_SH) : part === 4 ? HAIR : lit ? SK : SH;
@@ -108,8 +115,8 @@
     const sheet = document.getElementById('portrait-sheet'), cs = document.getElementById('chat-shadow'); if (!sheet || !cs) return null;   // 聊天人偶還沒建好就等下一輪
     el = document.createElement('canvas'); el.id = 'pov-penis'; el.width = W; el.height = H; el.hidden = true;
     el.setAttribute('aria-hidden', 'true');
-    el.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);transform-origin:50% 56%;z-index:1;pointer-events:none;image-rendering:pixelated';
-    cs.after(el); ctx = el.getContext('2d');   // 放在聊天人偶後面（同一層、疊在她前面；對話框照舊在最上面）
+    el.style.cssText = 'position:fixed;left:50%;bottom:0;transform:translateX(-50%);transform-origin:50% 100%;z-index:10;pointer-events:none;image-rendering:pixelated;opacity:.55';
+    sheet.appendChild(el); ctx = el.getContext('2d');   // 螢幕最底端、半透明、疊在對話框上面（不擋點擊）
     return el;
   }
   function want() {
@@ -119,13 +126,10 @@
     let s = null; try { s = typeof window.RoomLookProvider === 'function' ? window.RoomLookProvider() : null; } catch { s = null; }
     return s && typeof s.excite === 'number' ? s : null;
   }
-  /** 一格＝聊天人偶一格的螢幕大小；根部（陰囊下緣）在對話框上緣上面一點，畫面正中間。 */
+  /** 螢幕最底端正中間；寬度約螢幕寬的 70%（最多 520px），像素放大倍數取整數的一半單位（看起來方方正正）。 */
   function place() {
-    const dc = document.querySelector('#chat-shadow canvas'), r = dc && dc.getBoundingClientRect();
-    const k = r && r.height && dc.height ? Math.min(r.width / dc.width, r.height / dc.height) : 1.2;
-    const box = document.getElementById('talk-box'), T = box ? box.getBoundingClientRect().top : window.innerHeight * .8;
+    const k = Math.max(1, Math.round(Math.min(520, window.innerWidth * .7) / W * 2) / 2);
     el.style.width = W * k + 'px'; el.style.height = H * k + 'px';
-    el.style.top = Math.round(T - H * k + 22 * k) + 'px';
   }
   function frameOf(q) {
     let f = frames.get(q);
