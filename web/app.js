@@ -24,38 +24,38 @@ import {
   pickRuntimeButtPack,
   buildButtImgBody,
   getButtPacksCached,
-} from "./content/butt_packs.js?v=8";
+} from "./content/butt_packs.js?v=9";
 import {
   pickRuntimeBreastPack,
   buildBreastImgBody,
-} from "./content/breast_packs.js?v=5";
+} from "./content/breast_packs.js?v=6";
 import {
   pickRuntimeKneadPack,
   buildKneadImgBody,
-} from "./content/knead_packs.js?v=5";
+} from "./content/knead_packs.js?v=6";
 import {
   pickRuntimeSuckPack,
   buildSuckImgBody,
-} from "./content/suck_packs.js?v=6";
+} from "./content/suck_packs.js?v=7";
 import {
   pickRuntimeLickPack,
   buildLickImgBody,
-} from "./content/lick_packs.js?v=6";
+} from "./content/lick_packs.js?v=7";
 import {
   pickRuntimeLabiaPack,
   buildLabiaImgBody,
-} from "./content/labia_packs.js?v=4";
+} from "./content/labia_packs.js?v=5";
 import {
   pickRuntimeLabiaRubPack,
   buildLabiaRubImgBody,
-} from "./content/labia_rub_packs.js?v=4";
+} from "./content/labia_rub_packs.js?v=5";
 import {
   pickRuntimeFingerPack,
   buildFingerImgBody,
-} from "./content/finger_packs.js?v=4";
+} from "./content/finger_packs.js?v=5";
 // 扣陰道／揉子宮口 x-ray 剖面圖組（主遊戲沒有這兩個動作；只為重產／圖鑑同契約）
-import { pickRuntimeVaginaFingerPack, buildVaginaFingerImgBody, XRAY_ACTION_PACKS_ON } from "./content/vagina_finger_packs.js?v=5";
-import { pickRuntimeCervixRubPack, buildCervixRubImgBody } from "./content/cervix_rub_packs.js?v=4";
+import { pickRuntimeVaginaFingerPack, buildVaginaFingerImgBody, XRAY_ACTION_PACKS_ON } from "./content/vagina_finger_packs.js?v=6";
+import { pickRuntimeCervixRubPack, buildCervixRubImgBody } from "./content/cervix_rub_packs.js?v=5";
 import * as SexAnim from "./content/sex_anim.js";
 import * as Daydream from "./content/daydream.js";
 import { lifeMemoryPromptLines } from "./content/life_memory.js?v=8";

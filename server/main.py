@@ -2087,6 +2087,7 @@ async def _run_grok_image(
     card_id: str = "",
     scene_kind: str = "",
     vary_line: str = "",
+    pack_id: str = "",
 ) -> tuple[str, str | None]:
     """Grok Build + image_gen。成功回 (url_path, None)。
     part 給值(head0/bust0/lower0 或 head/bust/lower)= 只畫那一段;留空 = 舊行為的整張圖。
@@ -2097,7 +2098,7 @@ async def _run_grok_image(
     part = (part or "").lower()
     dest_opts = {
         "shot": shot, "char_id": char_id, "card_id": card_id,
-        "scene_kind": scene_kind, "part": part,
+        "scene_kind": scene_kind, "part": part, "pack_id": pack_id,
     }
     out_dir, url_dir, fname = _dest_for_image(dest_opts)
     abs_out = out_dir / fname
@@ -2307,6 +2308,10 @@ def _dest_for_image(opts: dict) -> tuple[Path, str, str]:
         return IMG_TEST_DIR, "/assets/testword", fname
     if comfy.portrait_shot_spec(shot) is not None and char_id:
         PORTRAIT_DIR.mkdir(parents=True, exist_ok=True)
+        # 2026-11-29 使用者：同一個動作有多組圖組時，後產的會蓋掉先產的（同檔名）→ 帶 pack_id 的（調戲動作圖）每組自己一個檔
+        pack = _safe_token(opts.get("pack_id"), 24)
+        if pack and shot.startswith("tease_"):
+            return PORTRAIT_DIR, "/assets/portraits", f"{char_id}_{shot}__{pack}.png"
         return PORTRAIT_DIR, "/assets/portraits", f"{char_id}_{shot}.png"
     if char_id and (card_id or scene_kind in ("card", "watch", "scene")):
         PORTRAIT_DIR.mkdir(parents=True, exist_ok=True)
@@ -2323,6 +2328,8 @@ def _portrait_owner(stem: str) -> str:
     s = str(stem or "")
     if s.lower().endswith("_ck"):
         s = s[:-3]   # 綠幕去背另存的 <stem>_ck.png
+    if "_tease_" in s and "__" in s:
+        s = s.rsplit("__", 1)[0]   # 2026-11-29 調戲動作圖每組一檔：{id}_{shot}__{pack}
     if "_card_" in s:
         return s.split("_card_", 1)[0]
     low = s.lower()
@@ -3302,6 +3309,7 @@ class ImgGenIn(BaseModel):
     char_id: str = ""
     card_id: str = ""             # 出卡場景：覆寫 portraits/{id}_card_{cardId}.png
     scene_kind: str = ""          # card | watch | scene（無 card_id 時當檔名標籤）
+    pack_id: str = ""             # 2026-11-29 調戲動作圖：哪一組圖組（每組自己一個檔 portraits/{id}_{shot}__{pack}.png）
     workflow: dict | None = None  # 整份 API 格式 workflow;給了就原樣送出,上面全部忽略
 
 
@@ -3473,6 +3481,7 @@ def _imggen_opts(t: ImgGenIn) -> tuple[str, str, dict]:
         "shot": shot_in,
         "char_id": (t.char_id or "").strip(),
         "card_id": (t.card_id or "").strip(),
+        "pack_id": (t.pack_id or "").strip(),
         "scene_kind": (t.scene_kind or "").strip(),
         "cutout": False if (script_kind or wifepay_kind) else portrait_cut,
         "flat_bg": False if (script_kind or wifepay_kind) else bool(t.flat_bg or portrait_cut),
@@ -4008,6 +4017,7 @@ async def _gen_worker():
                         shot=str(opts.get("shot") or ""),
                         card_id=str(opts.get("card_id") or ""),
                         scene_kind=str(opts.get("scene_kind") or ""),
+                        pack_id=str(opts.get("pack_id") or ""),
                         vary_line=str(opts.get("_vary_line") or ""),
                     )
                     text = url or ""

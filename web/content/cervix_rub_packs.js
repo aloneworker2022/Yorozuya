@@ -9,7 +9,7 @@ export const CERVIX_RUB_SHOT = "tease_cervix_rub";
 /** x-ray 剖面＝穿衣／裸體同一張；房間 ACTION_PACK_JOBS 以 noNude 跳過裸體預產。 */
 export const SHARED_NUDE = true;
 /** 總開關在 vagina_finger_packs.js（兩組一起開關）。 */
-export { XRAY_ACTION_PACKS_ON } from "./vagina_finger_packs.js?v=5";
+export { XRAY_ACTION_PACKS_ON } from "./vagina_finger_packs.js?v=6";
 
 const SHOT = "tease_cervix_rub";
 const API = "/api/cervix-rub-packs";
@@ -187,6 +187,7 @@ export function buildCervixRubImgBody(pack, girl, eng = {}, opts = {}) {
   const ckpt = comfy ? resolveComfyCkpt(girl, eng) : "";
   return {
     key: `room-cervix-rub:${girl.id || "x"}:${Date.now().toString(36)}`,
+    pack_id: (pack && pack.id) || "",   // 2026-11-29：每組圖組自己一個檔（伺服器 portraits/{id}_{shot}__{pack}.png），不再互相蓋掉
     provider: comfy ? "comfy" : "grok-img",
     model: eng.imgModel || "grok-4.5",
     framing: teaseFraming(SHOT),

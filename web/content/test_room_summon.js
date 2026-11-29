@@ -246,14 +246,14 @@ import {
   loadButtDoc,
   generateButtPackImage,
   buildButtImgBody,
-} from "./butt_packs.js?v=8";
+} from "./butt_packs.js?v=9";
 import {
   mountWaistPackEditor,
   pickRuntimeWaistPack,
   loadWaistDoc,
   generateWaistPackImage,
   buildWaistImgBody,
-} from "./waist_packs.js?v=7";
+} from "./waist_packs.js?v=8";
 import {
   mountBreastPackEditor,
   pickRuntimeBreastPack,
@@ -261,7 +261,7 @@ import {
   generateBreastPackImage,
   buildBreastImgBody,
   isBreastDefaultPrompt,
-} from "./breast_packs.js?v=5";
+} from "./breast_packs.js?v=6";
 import {
   mountKneadPackEditor,
   pickRuntimeKneadPack,
@@ -269,7 +269,7 @@ import {
   generateKneadPackImage,
   buildKneadImgBody,
   isKneadDefaultPrompt,
-} from "./knead_packs.js?v=5";
+} from "./knead_packs.js?v=6";
 import {
   mountUndressPackEditor,
   listUndressScenes,
@@ -286,7 +286,7 @@ import {
   generateSuckPackImage,
   buildSuckImgBody,
   isSuckDefaultPrompt,
-} from "./suck_packs.js?v=6";
+} from "./suck_packs.js?v=7";
 import {
   mountLickPackEditor,
   pickRuntimeLickPack,
@@ -294,28 +294,28 @@ import {
   generateLickPackImage,
   buildLickImgBody,
   isLickDefaultPrompt,
-} from "./lick_packs.js?v=6";
+} from "./lick_packs.js?v=7";
 import {
   mountLabiaPackEditor,
   pickRuntimeLabiaPack,
   loadLabiaDoc,
   generateLabiaPackImage,
   buildLabiaImgBody,
-} from "./labia_packs.js?v=4";
+} from "./labia_packs.js?v=5";
 import {
   mountLabiaRubPackEditor,
   pickRuntimeLabiaRubPack,
   loadLabiaRubDoc,
   generateLabiaRubPackImage,
   buildLabiaRubImgBody,
-} from "./labia_rub_packs.js?v=4";
+} from "./labia_rub_packs.js?v=5";
 import {
   mountFingerPackEditor,
   pickRuntimeFingerPack,
   loadFingerDoc,
   generateFingerPackImage,
   buildFingerImgBody,
-} from "./finger_packs.js?v=4";
+} from "./finger_packs.js?v=5";
 import {
   mountVaginaFingerPackEditor,
   pickRuntimeVaginaFingerPack,
@@ -323,14 +323,14 @@ import {
   generateVaginaFingerPackImage,
   buildVaginaFingerImgBody,
   XRAY_ACTION_PACKS_ON,
-} from "./vagina_finger_packs.js?v=5";
+} from "./vagina_finger_packs.js?v=6";
 import {
   mountCervixRubPackEditor,
   pickRuntimeCervixRubPack,
   loadCervixRubDoc,
   generateCervixRubPackImage,
   buildCervixRubImgBody,
-} from "./cervix_rub_packs.js?v=4";
+} from "./cervix_rub_packs.js?v=5";
 import {
   mountStandeePackEditor,
   loadStandeeDoc,
@@ -4670,6 +4670,8 @@ function summonSlotHasPicture(who, slot) {
 /** 沒有圖就補。衣服換了就重畫穿衣的。其餘只重畫上一趟出現過的。 */
 function summonSlotNeedsDraw(who, slot) {
   if (!summonSlotHasPicture(who, slot)) return true;
+  // 2026-11-29：同一個動作有兩組以上圖組時，以前每組都存成同一個檔（後產的蓋掉先產的）——還沒分檔的舊圖重畫一次
+  if (slot?.kind === "pack" && slot.multi) { const u = String(who?.portraits?.[slot.packsKey]?.[slot.packId] || ""); if (u && !u.includes(`__${slot.packId}`)) return true; }
   if (slot?.outfit && outfitChanged(who)) return true;
   const key = summonSlotKey(slot);
   return !!(key && who?.visitShown && who.visitShown[key]);
@@ -6034,7 +6036,7 @@ async function collectSummonPortraitItems(who = girl, opts = {}) {
       for (const pack of packs) {
         try {
           pushItem({
-            slot: { kind: "pack", packsKey: job.packsKey, packId: pack.id, shotKey: job.shotKey, outfit: !job.noNude },
+            slot: { kind: "pack", packsKey: job.packsKey, packId: pack.id, shotKey: job.shotKey, outfit: !job.noNude, multi: packs.length > 1 },
             body: job.build(pack, who, engine, { stage, worn }),
           });
         } catch (err) {
@@ -6043,7 +6045,7 @@ async function collectSummonPortraitItems(who = girl, opts = {}) {
         if (!withNude || job.noNude) continue;
         try {
           pushItem({
-            slot: { kind: "pack", packsKey: nudePacksKey(job.packsKey), packId: pack.id },
+            slot: { kind: "pack", packsKey: nudePacksKey(job.packsKey), packId: pack.id, multi: packs.length > 1 },
             body: job.build(pack, who, engine, { stage, worn, nude: true }),
           });
         } catch (err) {

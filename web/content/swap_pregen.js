@@ -2,7 +2,7 @@
 import { gameEngine } from "./rental_scene_gen.js?v=18";
 import { api, templateFor, cafeBody } from "./swap_cafe_gen.js?v=40";
 import { PAIR_SLOTS, pairBody, pairOwner } from "./swap_pair_gen.js?v=29";
-import { pregenTease, teaseServerJobs } from "./swap_tease.js?v=14";
+import { pregenTease, teaseServerJobs } from "./swap_tease.js?v=15";
 import { PRE_PARK, HOTEL_PORTRAIT } from "./swap_meet_rules.js?v=3";
 
 async function post(path, body) {

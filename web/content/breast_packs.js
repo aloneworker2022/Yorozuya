@@ -190,6 +190,7 @@ export function buildBreastImgBody(pack, girl, eng = {}, opts = {}) {
   const ckpt = comfy ? resolveComfyCkpt(girl, eng) : "";
   return {
     key: `room-breast${nude ? "-nude" : ""}:${girl.id || "x"}:${Date.now().toString(36)}`,
+    pack_id: (pack && pack.id) || "",   // 2026-11-29：每組圖組自己一個檔（伺服器 portraits/{id}_{shot}__{pack}.png），不再互相蓋掉
     provider: comfy ? "comfy" : "grok-img",
     model: eng.imgModel || "grok-4.5",
     framing: teaseFraming("tease_breast"),
