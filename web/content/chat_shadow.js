@@ -1309,7 +1309,7 @@
       const z = Math.sqrt(Math.max(0, 1 - Math.min(1, q))), mm = Math.hypot(u, v, z) || 1;
       return [u / mm, v / mm, z / mm];
     };
-    const R = Math.max(2, Math.round(1.3 * K)), LIT = .45, LIT_B = .42;
+    const R = Math.max(2, Math.round(1.3 * K)), ST = R >= 4 ? 2 : 1, LIT = .45, LIT_B = .42;
     const LB = (() => { const v = [-.32, -.5, .8], m = Math.hypot(...v); return v.map((x) => x / m); })();   // 乳房：左上前方（月牙在右下）   // 乳房門檻高一點：下面那一彎轉到背光（看得出圓）
     const tone = new Uint8Array(n);   // 1 亮、2 暗
     // 投影：往光的方向（畫面上左上）一格一格走，光線每走一格往鏡頭升 rise；路上有東西比光線高（更靠近鏡頭）＝被擋住
@@ -1331,7 +1331,7 @@
       const d0 = D[k], sg = seg[k];
       // 平面擬合：同一塊表面的格子，坡度＝Σdx·Δ／Σdx²（x、y 分開）
       let sxx = 0, sxd = 0, syy = 0, syd = 0, out = 0, ox = 0, oy = 0, behind = false;
-      for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+      for (let dy = -R; dy <= R; dy += ST) for (let dx = -R; dx <= R; dx += ST) {   // ST：大窗格隔一格取樣（3× 時 9×9 → 5×5，結果差不多、快三倍）；旁邊一圈另外看
         if (dx * dx + dy * dy > R * R + .5) continue;
         const xx = x + dx, yy = y + dy, j = yy * W + xx;
         if (xx < 0 || yy < 0 || xx >= W || yy >= Hh || !kind[j]) { if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) { ox += dx; oy += dy; out++; } continue; }
@@ -1339,6 +1339,12 @@
         if (Math.abs(dx) + Math.abs(dy) === 1 && dd > JUMP && seg[j] !== sg) behind = true;   // 旁邊有別的部位疊在前面：這格是被擋住的那邊
         if (seg[j] !== sg || Math.abs(dd) > JUMP * (1 + Math.hypot(dx, dy) / K)) continue;
         sxx += dx * dx; sxd += dx * dd; syy += dy * dy; syd += dy * dd;
+      }
+      if (ST > 1) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {   // 隔格取樣跳過了緊鄰那一圈：外框朝外、旁邊疊在前面另外看
+        if (!dx && !dy) continue;
+        const xx = x + dx, yy = y + dy, j = yy * W + xx;
+        if (xx < 0 || yy < 0 || xx >= W || yy >= Hh || !kind[j]) { ox += dx; oy += dy; out++; continue; }
+        if (Math.abs(dx) + Math.abs(dy) === 1 && D[j] - d0 > JUMP && seg[j] !== sg) behind = true;
       }
       const gx = sxx ? sxd / sxx : 0, gy = syy ? syd / syy : 0;   // 每一格畫面 D 變多少
       // 世界坡度＝gx·K/1.65；外框（旁邊是空的）再往外推，輪廓那一圈朝外
@@ -1556,11 +1562,11 @@
   // 2026-11-26 使用者：白色 T 恤做得不對（灰灰的、領口袖口下襬一圈深色像 polo 衫）→ 預設那件 T 恤（doll.cloth＝tee）用白色：
   //   布 #ececf0、滾邊（羅紋領、袖口、下襬）只比布暗一點點 #e0e0e7（看得出縫線、不是深色一圈）；布疊在布上的邊（LO 標記色）暗 8%＝看得出袖子、皺褶
   const TEE_WHITE = { 1: [236, 236, 240], 2: [224, 224, 231], 3: [220, 220, 228] };
-  function veil(out, layer, outer, pal) {
+  function veil(out, layer, outer, pal, skip) {   // skip：身體擋在布前面的格子（不畫布）
     // 2026-11-21 使用者：T 恤不要這麼透明（90% 還是太透）→ 外衣完全不透明（胸型改用布離身體多遠的陰影表現，見 drawFrame）；內衣照舊微微透明
     const GRAY = pal || { 1: [168, 168, 180], 2: [124, 124, 138], 3: [132, 131, 146] }, K = outer ? { 1: 1, 2: 1, 3: 1 } : { 1: .72, 2: .82, 3: .72 }, OUT = { 1: [118, 116, 130, 200], 2: [96, 94, 110, 220], 3: [100, 98, 114, 210] };
     for (let i = 0; i < out.length; i += 4) {
-      const c = clothAt(layer, i); if (!c) continue;
+      const c = clothAt(layer, i); if (!c || (skip && skip[i >> 2])) continue;
       // 2026-11-21 第二階段的布（外衣那層，照標記色）：黑色情趣布（255,128,0）不透明黑；絲襪（128,0,0）半透明深色；薄紗／濕身（0,255,255／0,170,170）半透明白、看得到乳暈
       if (outer) {
         const r0 = layer[i], g0 = layer[i + 1], b0 = layer[i + 2];
@@ -1602,10 +1608,10 @@
     // 分三次畫：只有身體 → 身體＋內衣（胸罩、丁字褲）→ 身體＋外衣（T 恤），再一層層疊灰色上去
     // 先用全部零件變形（脫 T 恤時手要照 T 恤的下襬走——只畫身體那一層也要看得到 T 恤），再篩這一層要畫的
     const capH = {};   // 第一次 render 順便拿手腕資料（貼像素手用）
-    const run = (keep, bare) => F.render(doll, body, 0, 0, { scale, cv, shape, deform: (sh, P, H) => { deform(sh, P, H, m); if (!capH.h) capH.h = sh._hands; sh.prims = sh.prims.filter(doll._noHair ? (p) => p.mat !== 1 && keep(p) : keep); if (bare && sh.areolaStamps) sh.areolaStamps.length = 0; } });   // bare：衣服那幾層不畫乳暈印子（印子會蓋在衣服上面）
+    const run = (keep, bare) => F.render(doll, body, 0, 0, { scale, cv, shape, deform: (sh, P, H) => { deform(sh, P, H, m); if (!capH.h) { capH.h = sh._hands; capH.inCloth = sh.prims.some((p) => p.inCloth); } sh.prims = sh.prims.filter(doll._noHair ? (p) => p.mat !== 1 && keep(p) : keep); if (bare && sh.areolaStamps) sh.areolaStamps.length = 0; } });   // bare：衣服那幾層不畫乳暈印子（印子會蓋在衣服上面）
     const hasU = base.sh.prims.some(p => p.cloth && p.under), hasO = base.sh.prims.some(p => p.cloth && !p.under);
     const r = run(p => !p.cloth);
-    let creaseM = null;   // 2026-11-29 肉色模式：鎖骨等摺線（shade 會把它換成身體色）先記下來
+    let creaseM = null, hairM = null;   // 2026-11-29 肉色模式：鎖骨等摺線（shade 會把它換成身體色）先記下來
     if (Array.isArray(doll._skin)) {   // 摺線那層另外畫：線埋在皮膚下面一點點（站姿肩膀一斜，鎖骨就被蓋掉一邊）也算看得到
       const q = r.pixels, cr = run(p => p.crease === 1 && p.part === 'chest'), cd = cr.depth, rd0 = r.depth; creaseM = new Uint8Array(q.length / 4);
       for (let k = 0; k < creaseM.length; k++) if (q[k * 4 + 3] && ((q[k * 4] === 90 && q[k * 4 + 1] === 60 && q[k * 4 + 2] === 60) || (cr.pixels[k * 4 + 3] && cd[k] > rd0[k] - 1.6 / 32))) creaseM[k] = 1;
@@ -1627,7 +1633,8 @@
     }
     if (Array.isArray(doll._skin)) {   // 2026-11-25 測試：肉色＋一階陰影（頭髮另外畫一層當遮罩，不換色）
       const hr = run(p => p.mat === 1), hp = hr.pixels, hd = hr.depth, rd = r.depth, n = r.width * r.height, hm = new Uint8Array(n);
-      for (let k = 0; k < n; k++) if (hp[k * 4 + 3] && !(rd[k] > hd[k] + .5 / 32)) hm[k] = 1;   // depth＝世界單位/32：身體比頭髮前面半格以上＝不是頭髮（臉蓋在後面的長髮前面）
+      for (let k = 0; k < n; k++) if (hp[k * 4 + 3] && !(rd[k] > hd[k] + .5 / 32)) hm[k] = 1;
+      hairM = hm;   // depth＝世界單位/32：身體比頭髮前面半格以上＝不是頭髮（臉蓋在後面的長髮前面）
       // 臉：用空白臉模（頭頂、下巴、中線照光頭那層的頭找）；頭那層也給陰影用（下巴投到脖子上）
       const hh = run(p => p.part === 'head' && p.mat === 0 && !p.cloth), hpx = hh.pixels, Wd = hh.width;
       const headM = new Uint8Array(n); for (let k = 0; k < n; k++) if (hpx[k * 4 + 3] && !(rd[k] > hh.depth[k] + .5 / 32)) headM[k] = 1;
@@ -1639,9 +1646,14 @@
       hairPass(r.pixels, hd, hm, r.width, r.height, scale);
     }
     // 衣服那幾層不畫皮膚上的標記（乳房輪廓弧線等 mat 2／摺線、乳暈印子、乳頭：浮在皮膚表面或直接印上去，會穿出衣服、在衣服上留一圈；T 恤做形狀時也不跟著乳頭凸起）
-    if (hasU) veil(r.pixels, run(p => (!p.cloth || p.under) && p.mat !== 2 && !p.crease && !p.nip, true).pixels);
+    // 2026-11-29 加速（使用者：第一次脫衣服超久）：內衣、外衣那兩層以前連身體整個重畫一次只為了算誰擋誰（一格 6 次 render 裡最貴的兩次）
+    //   → 只畫那層的布，前後用第一次畫的身體深度比：身體明顯在布前面（手、手臂）才擋；差一點點（乳頭頂穿 T 恤那種）照舊算布蓋住
+    const rd0 = r.depth, rb0 = r.bust, OCC = 1.6 / 32, bodyFront = (L) => { const m = new Uint8Array(L.depth.length); for (let i = 0; i < m.length; i++) if (r.pixels[i * 4 + 3] && !(rb0 && rb0[i]) && rd0[i] > L.depth[i] + (hairM && hairM[i] ? 0 : OCC)) m[i] = 1; return m; };   // 頭髮貼在布上：一點點在前面就擋住布   // 乳房（乳暈、乳頭）不會擋在布前面：頂穿也算布蓋住
+    if (hasU) { const U = run(p => p.cloth && p.under && p.mat !== 2 && !p.crease && !p.nip, true); veil(r.pixels, U.pixels, false, null, bodyFront(U)); }
     if (hasO) {
-      const o = run(p => (!p.cloth || !p.under) && p.mat !== 2 && !p.crease && !p.nip && !p.inCloth, true), px = r.pixels, od = o.depth;   // inCloth：伸進衣服裡的手，外衣那層蓋住
+      const o = capH.inCloth   // 手伸進衣服裡（inCloth）：照舊連身體一起畫（那隻手不畫＝布蓋住它）；其他只畫外衣的布
+        ? run(p => (!p.cloth || !p.under) && p.mat !== 2 && !p.crease && !p.nip && !p.inCloth, true)
+        : run(p => p.cloth && !p.under && p.mat !== 2 && !p.crease && !p.nip, true), px = r.pixels, od = o.depth, oFront = capH.inCloth ? null : bodyFront(o);
       // T 恤上被底下的東西（乳暈、胸罩邊）穿出來的小洞：上下左右 7 格人偶單位內都碰得到布 → 也當成布（外衣是不透明的）
       { const Wo = o.width, Ho = o.height, op = o.pixels, R0 = Math.max(6, Math.round(7 * scale)), isC = (x, y) => { if (x < 0 || y < 0 || x >= Wo || y >= Ho) return false; const c = clothAt(op, (y * Wo + x) * 4); return c === 1 || c === 3; };
         const fill = [];
@@ -1652,7 +1664,7 @@
           if (l && rr && u2 && dn) fill.push([j, l - 1]);   // 用左邊那塊布的顏色補（黑馬甲上的洞補黑的）
         }
         for (const [j, from] of fill) { op[j] = op[from]; op[j + 1] = op[from + 1]; op[j + 2] = op[from + 2]; op[j + 3] = 255; } }
-      veil(px, o.pixels, true, doll.cloth === 'tee' || (doll.wear && doll.wear.white) ? TEE_WHITE : null);
+      veil(px, o.pixels, true, doll.cloth === 'tee' || (doll.wear && doll.wear.white) ? TEE_WHITE : null, oFront);
       // 外衣不透明，胸型靠 T 恤自己的形狀打光（光從上面來）：布面往下、往後斜（乳房下面垂下來那一片）暗一點，往上斜（上胸）亮一點。
       //   深度＝(y＋z)/32 → 往下一列：每往下 1 格人偶單位，布往前多少 s＝32·Δ深度·scale＋1（直立的面＝0）。先平均一下去掉雜訊。
       const Wd = o.width, Hd = o.height, n = Wd * Hd, sv = new Float32Array(n), wt = new Float32Array(n), op = o.pixels;

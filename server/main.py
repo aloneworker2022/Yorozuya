@@ -8324,10 +8324,29 @@ class ShadowRenderReq(BaseModel):
     pose: str = "breathe"
 
 
+_SHADOW_VER_CACHE: dict = {}
+
+
+def _shadow_files_ver() -> str:
+    """算圖程式的版本＝三個檔案的「內容」雜湊（2026-11-29：以前用修改時間，git pull、複製一下就全部重算，第一次脫衣超久）。
+    照 (修改時間, 大小) 記住，沒動就不重讀。"""
+    parts = []
+    for p in (WEB_DIR / "content" / "chat_shadow.js", WEB_DIR / "droom" / "room_doll_chest.js", Path(__file__).resolve().parent / "shadow_render.mjs"):
+        if not p.exists():
+            continue
+        st = p.stat()
+        sig = (st.st_mtime_ns, st.st_size)
+        hit = _SHADOW_VER_CACHE.get(str(p))
+        if not hit or hit[0] != sig:
+            hit = (sig, hashlib.sha1(p.read_bytes()).hexdigest()[:12])
+            _SHADOW_VER_CACHE[str(p)] = hit
+        parts.append(hit[1])
+    return "|".join(parts)
+
+
 def _shadow_key(spec: dict, pose: str) -> str:
     """同一張表單＋同一版算圖程式＝同一個結果（改了程式就重算）。"""
-    ver = "|".join(str(int(p.stat().st_mtime)) for p in (
-        WEB_DIR / "content" / "chat_shadow.js", WEB_DIR / "droom" / "room_doll_chest.js", Path(__file__).resolve().parent / "shadow_render.mjs") if p.exists())
+    ver = _shadow_files_ver()
     raw = json.dumps({"spec": spec, "pose": pose, "ver": ver}, ensure_ascii=False, sort_keys=True)
     return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:20]
 
@@ -8394,8 +8413,7 @@ class ShadowSetReq(BaseModel):
 
 
 def _shadow_ver() -> str:
-    return "|".join(str(int(p.stat().st_mtime)) for p in (
-        WEB_DIR / "content" / "chat_shadow.js", WEB_DIR / "droom" / "room_doll_chest.js", Path(__file__).resolve().parent / "shadow_render.mjs") if p.exists())
+    return _shadow_files_ver()
 
 
 def _set_key(doll: dict, pose: str) -> str:
