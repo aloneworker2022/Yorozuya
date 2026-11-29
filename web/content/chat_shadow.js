@@ -1105,7 +1105,7 @@
     //   做法：表面朝向改用「同一塊表面（乳房／身體分開、不跨前後疊）上一個窗格的平面擬合」算坡度（窗格約 1.3 人偶單位，2×／3× 一樣大），
     //   光從左上前方、正面朝前的面一定亮（以前門檻剛好卡在正面，稍微往右斜就暗＝胸口一大塊）；投影只算下巴、乳房、手臂那種大凸出。
     ex = ex || {};
-    const SK = skin, SH = skinShadow(SK), SH2 = skinShadow(SH, .86, -8, 1.12);   // SH2：乳房下面貼著胸廓那道更深的陰影
+    const SK = skin, SH = skinShadow(SK), SH2 = skinShadow(SH, .86, -8, 1.12), HI = SK.map((c) => Math.round(c + (255 - c) * .38));   // HI：乳房上半鼓起的高光   // SH2：乳房下面貼著胸廓那道更深的陰影
     const AR = [Math.round(SK[0] * .86), Math.round(SK[1] * .6), Math.round(SK[2] * .62)], NP = [Math.round(SK[0] * .78), Math.round(SK[1] * .5), Math.round(SK[2] * .54)];
     const AR2 = skinShadow(AR, .86, -6, 1.1), NAV = skinShadow(SK, .72, -16, 1.4);   // 肚臍：比陰影再深一點
     const near = (i, c, t) => Math.abs(px[i] - c[0]) <= t && Math.abs(px[i + 1] - c[1]) <= t && Math.abs(px[i + 2] - c[2]) <= t;
@@ -1129,11 +1129,13 @@
     const D = new Float32Array(n).fill(-1e9);
     for (let k = 0; k < n; k++) if (kind[k] && Number.isFinite(depth[k])) D[k] = depth[k] * 32 + Math.floor(k / W) / K;
     const seg = new Uint8Array(n);   // 1 身體、2 乳房（坡度不跨這條界線抹）
-    for (let k = 0; k < n; k++) if (kind[k]) seg[k] = bust && bust[k] >= 1 && bust[k] <= 3 ? 2 : 1;
+    for (let k = 0; k < n; k++) if (kind[k]) seg[k] = bust && bust[k] >= 1 && bust[k] <= 3 && !(ex.arm && ex.arm[k]) ? 2 : 1;
     // 2026-11-29 第二版（使用者：上胸輪廓不對）：上胸不畫輪廓線、不因為旁邊疊著乳房就變暗（上緣跟胸口是平順接上去的）
-    let arX = 0, arC = 0;   // 左右兩顆的分界：乳暈的平均 x
-    for (let k = 0; k < n; k++) if (kind[k] === 3 || kind[k] === 4) { arX += k % W; arC++; }
-    arX = arC ? arX / arC : W / 2;
+    // 左右兩顆的分界：兩邊乳暈中心的中點（畫布中線分兩邊先找）；只看得到一邊（另一邊被手臂擋住）就用畫布中線
+    const arS = [[0, 0, 0], [0, 0, 0]];
+    for (let k = 0; k < n; k++) if (kind[k] === 3 || kind[k] === 4) { const q = arS[k % W < W / 2 ? 0 : 1]; q[0] += k % W; q[1] += Math.floor(k / W); q[2]++; }
+    const arMin = Math.max(3, Math.round(.6 * K * K)), arOk = [arS[0][2] >= arMin, arS[1][2] >= arMin];
+    const arX = arOk[0] && arOk[1] ? (arS[0][0] / arS[0][2] + arS[1][0] / arS[1][2]) / 2 : W / 2;
     // 「上胸」＝每邊乳房由上往下的前 55%（用乳房自己的高度：木瓜型乳暈很低，不能用乳暈切）
     const bTop = [1e9, 1e9], bBot = [-1, -1];
     for (let k = 0; k < n; k++) if (kind[k] && bust && bust[k] >= 1 && bust[k] <= 3) { const sd = k % W < arX ? 0 : 1, y = Math.floor(k / W); if (y < bTop[sd]) bTop[sd] = y; if (y > bBot[sd]) bBot[sd] = y; }
@@ -1148,7 +1150,7 @@
     for (let sd = 0; sd < 2; sd++) {
       let sy = 0, c = 0;
       for (let k = 0; k < n; k++) if ((kind[k] === 3 || kind[k] === 4) && (k % W < arX ? 0 : 1) === sd) { sy += Math.floor(k / W); c++; }
-      if (!c || bBot[sd] < 0) continue;
+      if (c < arMin || bBot[sd] < 0) continue;   // 那邊乳暈被擋住：不套球形（照深度圖）
       const cy = sy / c, m = 1.5 * K;
       ell[sd] = { cy, rU: Math.max(m, cy - bTop[sd] + .5), rD: Math.max(m, bBot[sd] - cy + .5) };
     }
@@ -1260,6 +1262,30 @@
         }
       }
     }
+    // 2026-11-29 第六版（使用者：上胸隆起、鼓起的效果；選了「高光＋乳溝弧線」）：以乳暈為中心、乳暈那一列乳房半寬為半徑的正圓球——
+    //   ① 高光：球面朝光（乳房光 LB）點積 >.9、乳暈以上那塊塗亮一階（HI）；② 乳溝弧線：球的輪廓往內（乳溝）到往上 8°～75° 那一段，一格陰影色（像「)(」）
+    //   穿著胸罩／上衣時不畫（球心的乳暈在布底下，胸罩上面露出來那一點會變成一塊塊亮斑）
+    if (!ex.dressed) {
+      for (let sd = 0; sd < 2; sd++) {
+        let sx = 0, sy = 0, c = 0;
+        for (let k = 0; k < n; k++) if ((kind[k] === 3 || kind[k] === 4) && (k % W < arX ? 0 : 1) === sd) { sx += k % W; sy += Math.floor(k / W); c++; }
+        if (c < arMin) continue;
+        const cx = sx / c, cy = sy / c, row = Math.round(cy), a0 = rowA[sd][row], b0 = rowB[sd][row]; if (a0 < 0) continue;
+        const Rr = Math.max(2 * K, (b0 - a0 + 1) / 2), inner = sd === 0 ? 1 : -1;
+        for (let y = Math.max(0, Math.floor(cy - Rr - 1)); y <= Math.min(Hh - 1, Math.ceil(cy + 1)); y++) for (let x = Math.max(0, Math.floor(cx - Rr - 1)); x <= Math.min(W - 1, Math.ceil(cx + Rr + 1)); x++) {
+          const k = y * W + x; if (kind[k] !== 1) continue;
+          const dx = x + .5 - cx, dy = y + .5 - cy, d = Math.hypot(dx, dy);
+          if (seg[k] === 2 && tone[k] === 1 && d < Rr) {
+            const u = dx / Rr, v = dy / Rr, z = Math.sqrt(Math.max(0, 1 - u * u - v * v));
+            if (u * LB[0] + v * LB[1] + z * LB[2] > .9 && dy < 0) tone[k] = 4;
+          }
+          if (seg[k] === 2 && Math.abs(d - Rr) < .55 && dy < 0) {   // 只畫在乳房上（遮胸的手臂不畫）
+            const ang = Math.atan2(-dy, dx * inner) * 180 / Math.PI;   // 0＝往內（乳溝）、90＝正上
+            if (ang > 8 && ang < 75) tone[k] = 2;
+          }
+        }
+      }
+    }
     // 2026-11-29 使用者：下面再加深一階——乳房下緣貼著胸廓那一道（乳房下面往下約 0.8 人偶單位）＋乳房下緣輪廓用更深的陰影色
     {
       const DEEP = Math.max(2, Math.round(.8 * K));
@@ -1276,7 +1302,7 @@
     for (let k = 0; k < n; k++) {
       const t = kind[k]; if (!t) continue;
       const i = k * 4, lit = tone[k] === 1;
-      const col = t === 5 ? NAV : t === 3 ? (lit ? AR : AR2) : t === 4 ? NP : lit ? SK : tone[k] === 3 ? SH2 : SH;   // t 2（原本的輪廓線）也照亮暗面上色，不畫線
+      const col = t === 5 ? NAV : t === 3 ? (lit ? AR : AR2) : t === 4 ? NP : tone[k] === 4 ? HI : lit ? SK : tone[k] === 3 ? SH2 : SH;   // t 2（原本的輪廓線）也照亮暗面上色，不畫線
       px[i] = col[0]; px[i + 1] = col[1]; px[i + 2] = col[2]; px[i + 3] = 255;
     }
     return tone;
@@ -1461,12 +1487,15 @@
       for (let k = 0; k < creaseM.length; k++) if (q[k * 4 + 3] && ((q[k * 4] === 90 && q[k * 4 + 1] === 60 && q[k * 4 + 2] === 60) || (cr.pixels[k * 4 + 3] && cd[k] > rd0[k] - 1.6 / 32))) creaseM[k] = 1;
     }
     shade(r.pixels);
+    let armFront = null;
     const armDark = !!(doll._mode || m.react || m.ang || doll._stance === 'cross' || (m.fg && /^c[dsq]$/.test(m.fg.kind)));   // 癱坐：撐地的手臂在身體兩側，要看得出來
     if (armDark) {   // 脫光後的姿勢、被摸的反應、生氣說話、站姿抱胸（2026-11-24）：手臂疊在身體前面的地方加深（使用者：半透明的影子疊兩層＝比較深；不用淺色）
       const isArm = (p) => !p.cloth && (p.part === 'armL' || p.part === 'armR');
       // 2026-11-23 使用者：手跟身體重疊要分前後，手在後面就不要加深（例如在乳房／罩杯下面、衣服裡面）→ 比前後時連衣服（袖子以外）一起算，手臂要在最前面才加深
       const arms = run(isArm), body = run(p => !isArm(p) && !p.sleeve && !(p.cloth && (p.part === 'armL' || p.part === 'armR'))), px = r.pixels, ad = arms.depth, bd = body.depth;
+      armFront = new Uint8Array(px.length / 4);
       for (let i = 0, n = px.length / 4; i < n; i++) {
+        if (arms.pixels[i * 4 + 3] && (!body.pixels[i * 4 + 3] || ad[i] > bd[i])) armFront[i] = 1;   // 2026-11-29 肉色陰影：手臂擋在前面的格子不算乳房
         if (!arms.pixels[i * 4 + 3] || !body.pixels[i * 4 + 3] || !(ad[i] > bd[i])) continue;   // 手臂在身體前面
         const j = i * 4; if (px[j] === 31 || px[j] === 78) continue;   // 頭髮蓋在手上：照舊
         px[j] = px[j] * .66; px[j + 1] = px[j + 1] * .66; px[j + 2] = px[j + 2] * .66; px[j + 3] = Math.min(255, px[j + 3] + 30);
@@ -1478,7 +1507,7 @@
       // 臉：用空白臉模（頭頂、下巴、中線照光頭那層的頭找）；頭那層也給陰影用（下巴投到脖子上）
       const hh = run(p => p.part === 'head' && p.mat === 0 && !p.cloth), hpx = hh.pixels, Wd = hh.width;
       const headM = new Uint8Array(n); for (let k = 0; k < n; k++) if (hpx[k * 4 + 3] && !(rd[k] > hh.depth[k] + .5 / 32)) headM[k] = 1;
-      const tone = skinPass(r.pixels, rd, r.width, r.height, hm, doll._skin, scale, { bust: r.bust, crease: creaseM, head: headM });
+      const tone = skinPass(r.pixels, rd, r.width, r.height, hm, doll._skin, scale, { bust: r.bust, crease: creaseM, head: headM, arm: armFront, dressed: !!(doll.cloth || doll.underBra || doll.braSupport || doll.bikiniSupport || (doll.wear && (doll.wear.top || doll.wear.dress))) });   // 上半身有穿（高跟鞋、內褲不算）
       let top = -1, bot = -1, sx = 0, sn = 0;
       for (let k = 0; k < n; k++) if (hpx[k * 4 + 3]) { const y = Math.floor(k / Wd); if (top < 0) top = y; bot = y; }
       if (top >= 0) { const mid = Math.round(top + (bot - top) * .45); for (let x = 0; x < Wd; x++) if (hpx[(mid * Wd + x) * 4 + 3]) { sx += x; sn++; } }
