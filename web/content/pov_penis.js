@@ -157,7 +157,7 @@
     raf = 0;
     const s = want();
     if (!s) { if (!el.hidden) el.hidden = true; return; }
-    const now = performance.now(), ejOn = EJ && now < EJ.holdUntil;
+    const now = performance.now(), ejOn = EJ && (!EJ.t0 || now < EJ.holdUntil);   // 射精：先硬到最高、射完才放
     const target = ejOn ? 1 : clamp01(s.excite);   // 射精中：撐在全硬（射完興奮歸零才慢慢軟）
     if (cur < 0) cur = target;
     const dt = lastT ? Math.min(.25, (t - lastT) / 1000) : 0; lastT = t;
@@ -166,15 +166,17 @@
     if (q !== shownQ) { const f = frameOf(q); if (f) { ctx.putImageData(f, 0, 0); shownQ = q; } }
     if (el.hidden && shownQ >= 0) el.hidden = false;
     let th = cur > .72 ? Math.max(0, Math.sin(t / 1000 * 2 * Math.PI / 1.3) - .86) / .14 : 0;   // 全硬時偶爾一跳
-    if (ejOn) { th = 0; for (const sp of EJ.spurts) { const u = (now - EJ.t0 - sp.at) / 150; if (u >= 0 && u < 1) th = Math.max(th, Math.sin(u * Math.PI) * (1.2 + sp.s * 1.6)); } }   // 每一股抽一下
+    if (ejOn && EJ.t0) { th = 0; for (const sp of EJ.spurts) { const u = (now - EJ.t0 - sp.at) / 150; if (u >= 0 && u < 1) th = Math.max(th, Math.sin(u * Math.PI) * (1.2 + sp.s * 1.6)); } }   // 每一股抽一下
     el.style.transform = 'translateX(-50%)' + (th > 0 ? ` scale(${1 + th * .025},${1 + th * .05})` : '');
     place();
     raf = requestAnimationFrame(tick);
   }
-  // ---------------------------------------------------------------- 射精（2026-11-29 使用者：精液噴在對話框上，慢慢流下去）
+  // ---------------------------------------------------------------- 射精
+  // 2026-11-29 第二版（使用者：噴在對話框上流下去不對——完全勃起才射，往前射，但射不到她）：
   //   test_room_summon 射精時發 'player-ejaculate'（detail.cc＝射了幾 cc；0＝空包彈只抽不噴）。
-  //   陰莖撐在全硬、一股一股抽；每一股從龜頭頂噴出一條弧線落在對話框上 → 一攤＋旁邊幾滴 → 往下流成一條條（走走停停、越流越細），
-  //   全部流完停 4 秒再慢慢淡掉；關掉聊天就清掉。另外一張全螢幕畫布（像素跟陰莖一樣大，不擋點擊）。
+  //   先撐到完全勃起（翹到最高）才開始；一股一股抽，每股從龜頭頂往前（畫面上方、往她那邊）噴出一條（一串小滴、帶拖尾），
+  //   拋物線最高到她膝蓋上下，落在她腳前面的地板上（她腳底那條線、腳的前面）積成一小灘；不噴到她身上、不在對話框上流。
+  //   最後一滴落地停 6 秒再淡掉；關掉聊天就清掉。另一張全螢幕畫布（像素跟陰莖一樣大，不擋點擊）。
   let EJ = null, fx = null;
   const tipCache = new Map();
   /** 這一階畫面上龜頭頂在哪（畫布格）。 */
@@ -190,92 +192,84 @@
       const c = document.createElement('canvas'); c.id = 'cum-fx'; c.setAttribute('aria-hidden', 'true');
       c.style.cssText = 'position:fixed;left:0;top:0;width:100vw;height:100vh;z-index:11;pointer-events:none;image-rendering:pixelated';
       document.getElementById('portrait-sheet').appendChild(c);
-      fx = { c, g: c.getContext('2d'), k: 0, w: 0, h: 0, a: null, fly: [], drips: [], doneAt: 0, raf: 0, last: 0 };
+      fx = { c, g: c.getContext('2d'), k: 0, w: 0, h: 0, a: null, drops: [], doneAt: 0, raf: 0, last: 0 };
     }
-    if (fx.w !== cw || fx.h !== ch) { fx.k = k; fx.w = fx.c.width = cw; fx.h = fx.c.height = ch; fx.a = new Float32Array(cw * ch); fx.fly = []; fx.drips = []; }
+    if (fx.w !== cw || fx.h !== ch) { fx.k = k; fx.w = fx.c.width = cw; fx.h = fx.c.height = ch; fx.a = new Float32Array(cw * ch); fx.drops = []; }
     return fx;
   }
   const rnd = (a, b) => a + Math.random() * (b - a);
-  function stamp(x, y, r, a) {   // 一坨（圓）疊進精液那層
+  function puddle(x, y, rx, ry) {   // 地上一小灘（扁的橢圓）
     const { w, h } = fx, A = fx.a;
-    for (let yy = Math.floor(y - r); yy <= Math.ceil(y + r); yy++) for (let xx = Math.floor(x - r); xx <= Math.ceil(x + r); xx++) {
+    for (let yy = Math.floor(y - ry); yy <= Math.ceil(y + ry); yy++) for (let xx = Math.floor(x - rx); xx <= Math.ceil(x + rx); xx++) {
       if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
-      const d = Math.hypot(xx + .5 - x, yy + .5 - y); if (d > r) continue;
-      const i = yy * w + xx; A[i] = Math.max(A[i], a);
+      const q = ((xx + .5 - x) / rx) ** 2 + ((yy + .5 - y) / ry) ** 2; if (q > 1) continue;
+      A[yy * w + xx] = 1;
     }
   }
-  function land(f) {   // 落在對話框上：一攤＋濺開的小滴＋順著飛的方向拖一下，再分出幾條往下流
-    const r0 = 2.2 + 2.6 * f.s;
-    stamp(f.x1, f.y1, r0, 1);
-    for (let i = 0; i < 3 + Math.round(4 * f.s); i++) { const a = rnd(0, 2 * Math.PI), d = rnd(r0 * 1.2, r0 * 2.8); stamp(f.x1 + Math.cos(a) * d, f.y1 + Math.sin(a) * d * .7, rnd(.7, 1.6), 1); }
-    for (let i = 0; i < 4; i++) stamp(f.x1 + f.vx * i * .8, f.y1 + f.vy * i * .8, r0 * (1 - i * .2), 1);
-    const n = 1 + (f.s > .55 ? 1 : 0) + (Math.random() < .5 ? 1 : 0);
-    for (let i = 0; i < n; i++) fx.drips.push({ x: Math.round(f.x1 + rnd(-r0 * .7, r0 * .7)), y: f.y1 + r0 * .6, vol: rnd(25, 55) * (.5 + f.s), w: r0 > 3.6 && i === 0 ? 2 : 1, v: rnd(5, 11), stop: 0, ph: rnd(0, 9) });
+  /** 一股：從龜頭頂往前噴一串小滴，算好初速讓它最高到 peak、落在地上 (x1, floorY)。 */
+  function spurt(sp, j) {
+    const tp = tipOf(shownQ), r = el.getBoundingClientRect(), box = document.getElementById('talk-box')?.getBoundingClientRect(), dc = document.querySelector('#chat-shadow canvas')?.getBoundingClientRect();
+    if (!tp || !r.width) return;
+    const k = fx.k, x0 = (r.left + tp[0] * r.width / W) / k, y0 = (r.top + tp[1] * r.height / H) / k;
+    const floorY = ((box ? box.top : window.innerHeight * .8) - 3) / k;              // 她腳底那條線（聊天人偶的腳踩在對話框上緣上面 2px）
+    const dollH = dc && dc.height ? dc.height / k : 280;
+    // 弧線壓低：最高只到她腳踝～小腿下緣（再高在畫面上就疊到她腿上，看起來像射到她）；落在她腳前面一點的地板上
+    const peak = Math.min(y0 - 5, floorY - dollH * (.035 + .055 * sp.s)), g = 620;
+    const LX = [-.05, .07, -.11, .12, -.03, .05], x1 = x0 + (window.innerWidth / k) * (LX[j] + rnd(-.015, .015));
+    const vy0 = -Math.sqrt(2 * g * Math.max(4, y0 - peak)), land = floorY + rnd(-1.5, 1.5);
+    const T = (-vy0 + Math.sqrt(vy0 * vy0 + 2 * g * (land - y0))) / g, vx = (x1 - x0) / T;
+    const n = 6 + Math.round(10 * sp.s), now = performance.now();
+    for (let i = 0; i < n; i++) {   // 一串：前面的粗、後面的細，速度一點點不同（拉成一條）
+      const u = i / n, f = 1 - u * .16 + rnd(-.03, .03);
+      fx.drops.push({ x: x0, y: y0, px: x0, py: y0, vx: vx * f, vy: vy0 * f, g, born: now + u * 110, r: (1.3 + 1.3 * sp.s) * (1 - u * .5), floorY: land, s: sp.s, T, t0: now + u * 110 });
+    }
   }
   function fxTick(t) {
     fx.raf = 0;
     const sheet = document.getElementById('portrait-sheet');
-    if (!sheet || sheet.hidden) { fx.a.fill(0); fx.fly = []; fx.drips = []; EJ = null; fx.g.clearRect(0, 0, fx.w, fx.h); return; }   // 關掉聊天就清掉
-    const dt = fx.last ? Math.min(.1, (t - fx.last) / 1000) : 0; fx.last = t;
-    const now = performance.now();
-    // 該噴的那一股：從龜頭頂飛出去
-    if (EJ) for (const sp of EJ.spurts) {
-      if (sp.fired || now - EJ.t0 < sp.at || !sp.wet) continue;
-      sp.fired = true;
-      const tp = tipOf(shownQ), r = el.getBoundingClientRect(), box = document.getElementById('talk-box')?.getBoundingClientRect();
-      if (!tp || !r.width || !box) continue;
-      const x0 = (r.left + tp[0] * r.width / W) / fx.k, y0 = (r.top + tp[1] * r.height / H) / fx.k;
-      const LX = [0, -.2, .22, -.32, .3, -.1], LY = [.14, .26, .34, .46, .56, .64], j = EJ.spurts.indexOf(sp);   // 左右交錯：第一股最強落在中間偏上，越後面越弱、越低
-      const x1 = (box.left + box.width * (.5 + LX[j] + rnd(-.05, .05))) / fx.k, y1 = (box.top + box.height * (LY[j] + rnd(-.05, .05))) / fx.k;
-      const dur = 230 + 120 * sp.s, len = Math.hypot(x1 - x0, y1 - y0) || 1;
-      fx.fly.push({ x0, y0, x1, y1, t0: now, dur, arc: (14 + 26 * sp.s), s: sp.s, vx: (x1 - x0) / len, vy: (y1 - y0) / len, px: x0, py: y0 });
-    }
-    // 飛行中：拋物線＋一小段拖尾；到了就落地
+    if (!sheet || sheet.hidden) { fx.a.fill(0); fx.drops = []; EJ = null; fx.g.clearRect(0, 0, fx.w, fx.h); return; }   // 關掉聊天就清掉
+    const now = performance.now(), dt = fx.last ? Math.min(.05, (t - fx.last) / 1000) : 0; fx.last = t;
+    // 完全勃起（翹到最高）才開始噴
+    if (EJ && !EJ.t0 && cur >= .985 && shownQ === STEPS) { EJ.t0 = now; EJ.holdUntil = now + EJ.spurts[EJ.spurts.length - 1].at + 900; }
+    if (EJ && EJ.t0) EJ.spurts.forEach((sp, j) => { if (!sp.fired && now - EJ.t0 >= sp.at) { sp.fired = true; if (sp.wet) spurt(sp, j); } });
+    // 飛：拋物線，落到地上那條線就積成一小灘
     const live = [];
-    for (const f of fx.fly) {
-      const u = Math.min(1, (now - f.t0) / f.dur);
-      const x = f.x0 + (f.x1 - f.x0) * u, y = f.y0 + (f.y1 - f.y0) * u - f.arc * 4 * u * (1 - u);
-      f.trail = [[f.px, f.py], [x, y]]; f.px = x; f.py = y;
-      if (u >= 1) land(f); else live.push(f);
+    for (const d of fx.drops) {
+      if (now < d.born) { live.push(d); continue; }
+      d.px = d.x; d.py = d.y; d.x += d.vx * dt; d.vy += d.g * dt; d.y += d.vy * dt;
+      d.far = 1 - .55 * clamp01((now - d.t0) / 1000 / d.T);   // 越往前飛越遠、看起來越小
+      if (d.vy > 0 && d.y >= d.floorY) { const rr = d.r * .75; puddle(d.x + rnd(-1, 1), d.floorY, rr * rnd(1.8, 2.8), Math.max(1, rr * .6)); continue; }
+      live.push(d);
     }
-    fx.fly = live;
-    // 往下流：走走停停（偶爾卡住一下）、越流越細，流完留一顆小水滴
-    let moving = 0;
-    for (const d of fx.drips) {
-      if (d.vol <= 0 || d.y >= fx.h - 1) continue;
-      moving++;
-      if (d.stop > 0) { d.stop -= dt; continue; }
-      if (Math.random() < dt * .35) { d.stop = rnd(.3, 1.2); continue; }
-      const sp = d.v * (.55 + .45 * Math.sin(now / 1000 * 1.7 + d.ph) + .3), dy = sp * dt, y2 = d.y + dy;
-      for (let yy = Math.floor(d.y); yy <= Math.floor(y2); yy++) for (let k = 0; k < d.w; k++) { const xx = d.x + k; if (xx >= 0 && xx < fx.w && yy >= 0 && yy < fx.h) { const i = yy * fx.w + xx; fx.a[i] = Math.max(fx.a[i], .85); } }
-      d.y = y2; d.vol -= dy; if (d.vol < 12 && d.w > 1) d.w = 1;
-      if (Math.random() < dt * .25) d.x += Math.random() < .5 ? -1 : 1;
-    }
-    const busy = fx.fly.length || moving || (EJ && EJ.spurts.some((sp) => sp.wet && !sp.fired));
+    fx.drops = live;
+    const busy = fx.drops.length || (EJ && (!EJ.t0 || EJ.spurts.some((sp) => !sp.fired)));
     if (busy) fx.doneAt = 0; else if (!fx.doneAt) fx.doneAt = now;
-    const fade = fx.doneAt ? 1 - clamp01((now - fx.doneAt - 4000) / 3000) : 1;   // 流完停 4 秒再淡掉
-    // 畫：乳白、下緣一圈淡灰（厚度）、上緣一點亮白；流的那條前端一顆水滴
-    const img = fx.g.createImageData(fx.w, fx.h), px = img.data, A = fx.a, w = fx.w;
-    const heads = new Map(); for (const d of fx.drips) if (d.y < fx.h) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= d.w; dx++) { if (Math.abs(dx - (d.w - 1) / 2) + Math.abs(dy) > (d.w > 1 ? 2 : 1.5)) continue; const xx = d.x + dx, yy = Math.round(d.y) + dy; if (xx >= 0 && xx < w && yy >= 0 && yy < fx.h) heads.set(yy * w + xx, 1); }
-    for (const f of fx.fly) if (f.trail) for (let i = 0; i <= 6; i++) { const u = i / 6, x = f.trail[0][0] + (f.trail[1][0] - f.trail[0][0]) * u, y = f.trail[0][1] + (f.trail[1][1] - f.trail[0][1]) * u, rr = 1 + u * (.6 + f.s); for (let yy = Math.floor(y - rr); yy <= y + rr; yy++) for (let xx = Math.floor(x - rr); xx <= x + rr; xx++) if (xx >= 0 && xx < w && yy >= 0 && yy < fx.h && Math.hypot(xx + .5 - x, yy + .5 - y) <= rr) heads.set(yy * w + xx, 1); }
-    const at = (i) => (A[i] > .3 || heads.has(i));
+    const fade = fx.doneAt ? 1 - clamp01((now - fx.doneAt - 6000) / 3000) : 1;   // 最後一滴落地停 6 秒再淡掉
+    // 畫：地上的小灘（乳白、下緣淡灰）＋飛在空中的小滴（帶一段拖尾）
+    const img = fx.g.createImageData(fx.w, fx.h), px = img.data, A = fx.a, w = fx.w, air = new Uint8Array(w * fx.h);
+    for (const d of fx.drops) {
+      if (now < d.born) continue;
+      for (let i = 0; i <= 4; i++) {
+        const u = i / 4, x = d.px + (d.x - d.px) * u, y = d.py + (d.y - d.py) * u, rr = Math.max(.6, d.r * (d.far || 1) * (.55 + .45 * u));
+        for (let yy = Math.floor(y - rr); yy <= y + rr; yy++) for (let xx = Math.floor(x - rr); xx <= x + rr; xx++) if (xx >= 0 && xx < w && yy >= 0 && yy < fx.h && Math.hypot(xx + .5 - x, yy + .5 - y) <= rr) air[yy * w + xx] = 1;
+      }
+    }
+    const on = (i) => A[i] > 0 || air[i];
     for (let y = 0; y < fx.h; y++) for (let x = 0; x < w; x++) {
-      const i = y * w + x; if (!at(i)) continue;
-      const below = y + 1 < fx.h && at(i + w), above = y > 0 && at(i - w);
+      const i = y * w + x; if (!on(i)) continue;
+      const below = y + 1 < fx.h && on(i + w), above = y > 0 && on(i - w);
       const c = !below ? [196, 192, 202] : !above ? [255, 255, 252] : [244, 242, 236], j = i * 4;
-      px[j] = c[0]; px[j + 1] = c[1]; px[j + 2] = c[2]; px[j + 3] = Math.round(232 * fade * Math.min(1, heads.has(i) ? 1 : A[i]));
+      px[j] = c[0]; px[j + 1] = c[1]; px[j + 2] = c[2]; px[j + 3] = Math.round(235 * (air[i] ? 1 : fade));
     }
     fx.g.putImageData(img, 0, 0);
-    if (fade <= 0) { A.fill(0); fx.drips = []; fx.doneAt = 0; EJ = null; return; }
+    if (fade <= 0) { A.fill(0); fx.doneAt = 0; EJ = null; return; }
     fx.raf = requestAnimationFrame(fxTick);
   }
   document.addEventListener('player-ejaculate', (ev) => {
     if (!ensureEl() || !want()) return;
     const cc = Math.max(0, Number(ev.detail && ev.detail.cc) || 0), n = cc <= 0 ? 4 : Math.min(6, 2 + Math.round(cc / 4));
-    const at = [0, 380, 720, 1040, 1340, 1620], st = [1, .85, .7, .55, .42, .32];
-    EJ = { t0: performance.now() + 120, holdUntil: 0, spurts: Array.from({ length: n }, (_, i) => ({ at: at[i], s: st[i] * (cc <= 0 ? .4 : 1), wet: cc > 0, fired: false })) };
-    EJ.holdUntil = EJ.t0 + at[n - 1] + 900;
-    cur = Math.max(cur, .95);   // 馬上撐到全硬
+    const at = [0, 420, 800, 1150, 1470, 1760], st = [1, .85, .7, .56, .44, .34];
+    EJ = { t0: 0, holdUntil: performance.now() + 4000, spurts: Array.from({ length: n }, (_, i) => ({ at: at[i], s: st[i] * (cc <= 0 ? .4 : 1), wet: cc > 0, fired: false })) };   // t0：完全勃起那一刻才定
     poll();
     fxEnsure(); if (!fx.raf) { fx.last = 0; fx.raf = requestAnimationFrame(fxTick); }
   });
