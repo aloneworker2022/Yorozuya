@@ -10,7 +10,7 @@
 (function () {
   'use strict';
   const DROOM_URL = new URL('../droom/room_doll_chest.js?v=40', (document.currentScript && document.currentScript.src) || location.href).href;
-  const N = 16, NA_OF = { shirt: 22, bra: 36, panties: 32, peak: 24, r_breast: 8, r_groin: 8, r_waist: 8, ang_akimbo: 20, ang_cross: 13, laugh_bend: 23, laugh_back: 23, fg_r0: 12, fg_r1: 12, fg_r2: 12, fg_w0: 12, fg_w1: 12, fg_w2: 12, fg_rx: 8, fg_wx: 8, col_d: 10, col_s: 12, col_q: 8, col_cb: 8, col_cg: 8, col_yb: 8, col_yg: 8, col_f: 8, col_x: 8 }, FPS = { breathe: 4, talk: 7 };
+  const N = 16, NA_OF = { shirt: 26, bra: 36, panties: 32, peak: 24, r_breast: 8, r_groin: 8, r_waist: 8, ang_akimbo: 20, ang_cross: 13, laugh_bend: 23, laugh_back: 23, fg_r0: 12, fg_r1: 12, fg_r2: 12, fg_w0: 12, fg_w1: 12, fg_w2: 12, fg_rx: 8, fg_wx: 8, col_d: 10, col_s: 12, col_q: 8, col_cb: 8, col_cg: 8, col_yb: 8, col_yg: 8, col_f: 8, col_x: 8 }, FPS = { breathe: 4, talk: 7 };
   const REACTS = ['r_breast', 'r_groin', 'r_waist'];   // 被摸的反應（2026-11-20 使用者：摸她時她會反抗、遮擋）
   // 2026-11-25 使用者（調戲不帶感）：反應改跟「態度」走（tease_attitude.js）——拒絕＝stranger（推開、遮住、掙扎）、無奈拒絕＝friend（輕推遮住）、
   //   無奈順從＝girlfriend（一手遮、嘆氣）、迎合＝wife（不遮、仰頭一顫）。動作名 r_breast_friend…；沒帶後綴的 r_breast 照人偶的關係帶（testword 用）
@@ -355,7 +355,7 @@
     //   最後整件連領口一起從頭上拉掉（往上、往中間收），u＞.8 不見，手放回來。
     let shirtPlan = null;
     if (anim && anim.kind === 'shirt') {
-      const u = anim.u, O = sh.prims.filter(p => p.cloth && !p.under && !p.sleeve && p.garm !== 'bot');   // 下身（裙子、褲子）另外往下脫
+      const u = anim.u, O = sh.prims.filter(p => p.cloth && !p.under && !p.sleeve && !p.shoe && p.garm !== 'bot');   // 下身（裙子、褲子）另外往下脫；高跟鞋不是上衣（2026-11-29 修：以前鞋子跟著 T 恤被拉過頭飛走）
       if (O.length && u <= .8) {
         const Q = O.map(p => [p.bc[0] + p.off[0], p.bc[1] + p.off[1], p.bc[2] + p.off[2]]);
         const hemZ = Math.min(...Q.map(q => q[2])), topZ = Math.max(...Q.map(q => q[2]));
@@ -381,7 +381,7 @@
         };
         const kGrab = sm(u / .12), kFold = sm((u - .12) / .48), kOff = sm((u - .6) / .2);
         const zf = hemZ + kFold * (topZ + .5 - hemZ), zh = Math.min(zCap, 2 * zf - hemZ);
-        const lift2 = kOff * (headTop + 10 - topZ);
+        const lift2 = kOff * Math.max(0, zCap - 2 - topZ);   // 拉過頭：整件往上到手那裡（2026-11-29 修：以前拉到頭頂上 10，衣服比手還高、像飛走）
         const handZ = zh + kOff * Math.max(0, zCap - zh);
         const hands = {};
         for (const [part, sd] of [['armL', -1], ['armR', 1]]) if (A[part]) {
@@ -789,11 +789,23 @@
     };
     const body = sh.prims.filter(p => p.mat === 0 && !p.cloth && !p.carve);
     // 脫衣動畫：要移走的那件（T 恤＝外衣；胸罩＝內衣的布 1／2；內褲＝內衣的其他（蕾絲、褲頭））
-    const isGone = !anim ? null : anim.kind === 'shirt' ? (p) => p.cloth && !p.under : anim.kind === 'bra' ? braPiece : pantyPiece;
-    let goneMove = null;
+    const isGone = !anim ? null : anim.kind === 'shirt' ? (p) => p.cloth && !p.under && !p.shoe : anim.kind === 'bra' ? braPiece : pantyPiece;
+    let goneMove = null, shirtDrop = null;
     if (anim) {
       const u = anim.u, G = sh.prims.filter(isGone);
-      if ((anim.kind === 'shirt' ? u > .8 : u > .78) || !G.length) goneMove = () => [0, 0, 1000];   // 已經脫掉：移到畫面外
+      if (anim.kind === 'shirt' && u > .8 && G.length) {
+        // 2026-11-29 使用者（衣服飛到上面消失）：拉過頭以後不再往上飛掉——團成一團抓在右手，手放下來帶到身側，.93 放手掉到右腳旁的地上
+        const A = armPts('armR');
+        if (A) {
+          const top = [3.5, A.sp[1] + 2, A.sp[2] + 22], hand = (uu) => lerp(top, A.w0, sm((uu - .8) / .2));
+          const cg = [0, 0, 0]; for (const p of G) for (let i = 0; i < 3; i++) cg[i] += (p.bc[i] + p.off[i]) / G.length;
+          let floorZ = 1e9; for (const p of sh.prims) if (!p.cloth && p.mat === 0) floorZ = Math.min(floorZ, p.bc[2] + p.off[2] - p.br);
+          const held = (uu) => { const h = hand(uu); return [h[0] + 1.6, h[1] + 3.6, h[2] - 1.6]; };   // 抓在手的前面外側（手放到身側時不要被大腿、手臂擋住）
+          const rel = held(.93), floor = [rel[0] + 2.5, rel[1] + 3, floorZ + 1.4];
+          const B = u < .93 ? held(u) : (() => { const t = sm((u - .93) / .07), tt = t * t; return [rel[0] + (floor[0] - rel[0]) * t, rel[1] + (floor[1] - rel[1]) * t, rel[2] + (floor[2] - rel[2]) * tt]; })();
+          shirtDrop = (q) => [B[0] + (q[0] - cg[0]) * .16 - q[0], B[1] + (q[1] - cg[1]) * .16 - q[1], B[2] + (q[2] - cg[2]) * .16 - q[2]];
+        } else goneMove = () => [0, 0, 1000];
+      } else if ((anim.kind === 'shirt' ? u > .8 : u > .78) || !G.length) goneMove = () => [0, 0, 1000];   // 已經脫掉：移到畫面外
       else if (anim.kind === 'shirt') goneMove = null;   // T 恤另外照 shirtPlan 翻折（下面）
       else if (anim.kind === 'bra') {   // 解開後往下往前掉
         const k = sm((u - .38) / .38);
@@ -809,7 +821,7 @@
       const q = [p.bc[0] + p.off[0], p.bc[1] + p.off[1], p.bc[2] + p.off[2]];
       if (anim && anim.kind === 'shirt' && p.garm === 'bot') {   // 脫外衣時的下身：上衣拉過頭的時候，裙子／褲子往下滑掉（.55～.8），之後不見
         const k = sm((anim.u - .55) / .25); a = anim.u > .8 ? [0, 0, 1000, null] : [0, 2.5 * k, -11 * k, null];
-      } else if (shirtPlan && p.cloth && !p.under) {   // 脫 T 恤：布照翻折算新位置；袖子先跟上臂，最後拉過頭時收進手裡
+      } else if (shirtPlan && p.cloth && !p.under && !p.shoe) {   // 脫 T 恤：布照翻折算新位置；袖子先跟上臂，最後拉過頭時收進手裡
         if (p.sleeve && !shirtPlan.kOff) a = armAct(p.bc[0] + p.off[0] < 0 ? 'armL' : 'armR', true);
         else if (p.sleeve) { const sd = Math.sign(p.bc[0] + p.off[0]) || 1, h = shirtPlan.hmid; a = [h[0] + sd * 3 - q[0], h[1] - q[1], h[2] - 1 - q[2], null]; }
         else { const n = shirtPlan.place(q); a = [n[0] - q[0], n[1] - q[1], n[2] - q[2], null]; }
@@ -820,7 +832,8 @@
         else a = [n[0] - q[0], n[1] - q[1], n[2] - q[2], null];
         // 解開以後、還沒被抽走之前：胸罩／比基尼上面貼著乳房，跟著乳房一起垂落（同一個軟變形），不是停在原地
         if (anim.kind === 'bra' && anim.u < .62) overBreast.set(p, Math.sign(q[0]) || 1);
-      } else if (goneMove && isGone(p)) { const g = goneMove(q), f = field(q); a = [g[0] + f[0], g[1] + f[1], g[2] + f[2], null]; }
+      } else if (shirtDrop && isGone(p)) { const d = shirtDrop(q); a = [d[0], d[1], d[2], null]; }
+      else if (goneMove && isGone(p)) { const g = goneMove(q), f = field(q); a = [g[0] + f[0], g[1] + f[1], g[2] + f[2], null]; }
       else if (p.sleeve) {   // 袖子：上臂那段跟上臂、前臂那段跟前臂
         const part = p.bc[0] + p.off[0] < 0 ? 'armL' : 'armR';
         a = armAct(part, p.sleeve === 1);
