@@ -16,7 +16,7 @@
   const TV = Math.tan(FOV / 2), TH = TV * ASP;
   const L = norm([-.45, -.3, .85]);                   // 光（世界）：左上、從玩家這一側
   const SK = [222, 170, 140], GL = [214, 126, 132], SC = [204, 148, 124], HAIR = [46, 36, 44];
-  const SH = shadeOf(SK), GL_SH = shadeOf(GL), SC_SH = shadeOf(SC), OUT = [112, 70, 66], MEAT = [150, 70, 84];
+  const SH = shadeOf(SK), SH2 = shadeOf(SH, .84, -8, 1.1), GL_SH = shadeOf(GL), SC_SH = shadeOf(SC), OUT = [112, 70, 66], MEAT = [150, 70, 84];
 
   function norm(v) { const m = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / m, v[1] / m, v[2] / m]; }
   /** 陰影色：色相往紅紫偏、明度降、彩度稍高（跟 chat_shadow 的 skinShadow 同一套）。 */
@@ -61,8 +61,9 @@
     const bare = ease(clamp01((e - .3) / .4));    // 龜頭露出來多少（包皮往後退）
     const gl = r * 1.55, gc = [tip[0] - d2[0] * gl * .45, tip[1] - d2[1] * gl * .45, tip[2] - d2[2] * gl * .45];
     const sag = lerp(.75, .15, k);
+    // aoK：根部陰影的範圍——很軟（從上面只看得到接身體那個圓頭）不畫，開始勃起才出現
     const rb = r * lerp(.92, .7, up);   // 根部比較細；往上翹時更細（使用者 2026-11-29）
-    return { base, mid, tip, r, rb, d2, bare, gl, gc, gr: r * lerp(1.0, 1.14, bare),
+    return { base, mid, tip, r, rb, len, d1, d2, bare, aoK: clamp01((k - .1) / .4), gl, gc, gr: r * lerp(1.0, 1.14, bare),
       balls: [[-1.05, -.6, -1.7 - sag], [1.05, -.6, -1.8 - sag]], br: lerp(1.6, 1.45, k) };
   }
   /** 三層分開算（陰莖永遠畫在最前面：從上往下看，垂下來的陰莖蓋在陰囊前面）：回傳 [距離, 部位]，1 莖、2 龜頭、3 陰囊、4 陰毛。 */
@@ -97,6 +98,10 @@
       const n = norm([sdf([p[0] + h, p[1], p[2]], S)[0] - sdf([p[0] - h, p[1], p[2]], S)[0], sdf([p[0], p[1] + h, p[2]], S)[0] - sdf([p[0], p[1] - h, p[2]], S)[0], sdf([p[0], p[1], p[2] + h], S)[0] - sdf([p[0], p[1], p[2] - h], S)[0]]);
       const lit = n[0] * L[0] + n[1] * L[1] + n[2] * L[2] > .28;
       let c = part === 2 ? (lit ? GL : GL_SH) : part === 3 ? (lit ? SC : SC_SH) : part === 4 ? HAIR : lit ? SK : SH;
+      if (part === 1 && S.aoK > 0) {   // 2026-11-29 使用者：根部要有陰影——接進身體那一段塗陰影色，最貼近的地方再深一階
+        const along = (p[0] - S.base[0]) * S.d1[0] + (p[1] - S.base[1]) * S.d1[1] + (p[2] - S.base[2]) * S.d1[2];
+        if (along < Math.min(S.rb * .9, S.len * .1) * S.aoK) c = SH2; else if (along < Math.min(S.rb * 2.2, S.len * .26) * S.aoK) c = SH;   // 範圍跟著長度（軟的時候很短，不要整根都暗）
+      }
       if (part === 2 && S.bare > .5) {   // 尿道口：龜頭最前端一小點
         const q = [p[0] - S.tip[0], p[1] - S.tip[1], p[2] - S.tip[2]], along = q[0] * S.d2[0] + q[1] * S.d2[1] + q[2] * S.d2[2];
         if (along > -S.r * .35 && Math.abs(p[0] - S.tip[0]) < .22) c = MEAT;
