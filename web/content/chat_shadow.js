@@ -2022,37 +2022,43 @@ onmessage=(e)=>{const j=e.data;try{const r=drawFrame(F,cache,j.doll,j.pose,j.f,j
   }
   // 2026-11-24 使用者：要用有空的時間做——魅子在房間裡（還沒打開聊天）就把她可能用到的整套動作用最低的順序送 RP5，
   //   伺服器沒有急件時才算；打開聊天時 prepare 會把同一組的順序提高。只送單、不等（不輪詢），好了就在 RP5 的圖庫裡。
-  let warmKey = '';
-  function prewarm() {
+  let warmKey = '', warmPinUntil = 0;
+  // 2026-11-29 使用者（第一次脫衣服超久）：找空檔先畫——召喚、出門換好回來要穿的那套、早上換衣服時（pregenSummonBundle 叫 ChatShadow.prewarm(spec)）
+  //   也送；一次排完整條：現在這一階到全裸，每一階的呼吸、說話、被摸、癱坐、手指，加上每一件的脫衣（站著、坐著）。
+  //   順序：這一階要馬上用的 6 → 這一階其他 7～8 → 下一階 7～9 → 更後面 9。group＋gen：同一批新的送到，RP5 把舊一批還沒開始的取消（換衣服以後舊的不用畫）。
+  function prewarm(sIn) {
     if (SRV.off) return;
-    const s = spec();
+    if (!sIn && Date.now() < warmPinUntil) return;   // 剛照指定的魅子送過（召喚中、她還不是房間那位）：每 30 秒那輪先別用房間那位蓋掉
+    const s = sIn || spec();
     if (!s) return;
-    if (!F) { loadDroom().then(prewarm).catch(() => {}); return; }
-    const st = Math.max(0, Math.min(3, Number(s.undressStage) || 0));
-    const k = JSON.stringify([s.look, s.outfit, st, s.tier, s.wife, s.belly, s.reacts, s.skin, s.posture]);
+    if (!F) { loadDroom().then(() => prewarm(sIn)).catch(() => {}); return; }
+    if (sIn) warmPinUntil = Date.now() + 10 * 60000;
+    const st0 = Math.max(0, Math.min(3, Number(s.undressStage) || 0));
+    const k = JSON.stringify([s.look, s.outfit, st0, s.tier, s.wife, s.belly, s.reacts, s.skin, s.posture]);
     if (k === warmKey) return;
     warmKey = k;
-    const list = [];
-    const stand = (d) => cvOf(d) === CV;
-    const modes = st >= 3 && s.wife ? ['fondle', 'touch'] : [null];   // 妻子脫光：每次打開隨機一種，兩種都先算
-    for (const md of modes) {
-      const d0 = dollOf(s, st, false, md);
-      list.push([d0, 'breathe']);
-      if (stand(d0) && d0._mode !== 'touch') list.push([d0, 'col_d']);   // 2026-11-29：癱坐坐下去、站著脫下一件排前面（3× 算得慢）
-      if (stand(d0) && st < 3 && !md) list.push([d0, animOf(d0, st)]);
-      list.push([d0, 'talk']);
-      if (stand(d0)) { const RP = reactPoses(s); for (const r of [...RP.now, ...RP.more]) list.push([d0, r]); }
-      if (stand(d0) && !d0._mode) for (const a of ANGS_PLAY) list.push([d0, a]);
-      if (d0._mode === 'touch') list.push([d0, 'peak']);
-      if (stand(d0) && d0._mode !== 'touch') for (const c of ['col_q', 'col_s', ...COL_PLAY]) list.push([d0, c]);
-      if (stand(d0)) for (const f of ['fg_r0', 'fg_w0', 'fg_r1', 'fg_w1', 'fg_r2', 'fg_w2', 'fg_rx', 'fg_wx']) list.push([d0, f]);
+    let h = 5381; for (let i = 0; i < k.length; i++) h = ((h * 33) ^ k.charCodeAt(i)) >>> 0;
+    const gen = h.toString(36), list = [];
+    const stand = (d) => cvOf(d) === CV, cap = (x) => Math.min(9, x);
+    for (let st = st0; st <= 3; st++) {
+      const P0 = st === st0 ? 6 : st === st0 + 1 ? 7 : 9;
+      const modes = st >= 3 && s.wife ? ['fondle', 'touch'] : [null];   // 妻子脫光：每次打開隨機一種，兩種都先算
+      for (const md of modes) {
+        const d0 = dollOf(s, st, false, md);
+        list.push([d0, 'breathe', P0]);
+        if (stand(d0) && d0._mode !== 'touch') list.push([d0, 'col_d', P0]);   // 噴水癱坐（坐下去）
+        if (stand(d0) && st < 3 && !md) list.push([d0, animOf(d0, st), P0]);   // 站著脫下一件
+        list.push([d0, 'talk', P0]);
+        if (stand(d0)) { const RP = reactPoses(s); for (const r of RP.now) list.push([d0, r, cap(P0 + 1)]); for (const r of RP.more) list.push([d0, r, cap(P0 + 2)]); }
+        if (stand(d0) && !d0._mode) for (const a of ANGS_PLAY) list.push([d0, a, cap(P0 + 2)]);
+        if (d0._mode === 'touch') list.push([d0, 'peak', cap(P0 + 1)]);
+        if (stand(d0) && d0._mode !== 'touch') for (const c of ['col_q', 'col_s', ...COL_PLAY]) list.push([d0, c, cap(P0 + 2)]);
+        if (stand(d0)) for (const f of ['fg_r0', 'fg_w0', 'fg_r1', 'fg_w1', 'fg_r2', 'fg_w2', 'fg_rx', 'fg_wx']) list.push([d0, f, cap(P0 + 2)]);
+      }
+      if (st < 3) { const du = dollOf(s, st, true, null); list.push([du, animOf(du, st), cap(P0 + 1)]); }   // 坐著脫下一件（脫衣對話）
     }
-    if (st < 3) {
-      const du = dollOf(s, st, true, null); list.push([du, animOf(du, st)]);   // 脫下一件的動畫（脫衣對話）
-      const d1 = dollOf(s, st + 1, false, null); list.push([d1, 'breathe'], [d1, 'talk']);   // 脫完以後
-    }
-    list.forEach(([doll, pose], i) => {
-      fetch(srvApi, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ doll, pose, prio: i < 7 ? 7 : i < 20 ? 8 : 9 }) })
+    list.forEach(([doll, pose, prio]) => {
+      fetch(srvApi, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ doll, pose, prio, group: 'room', gen }) })
         .then((r) => { if (r.status === 404 || r.status === 503) SRV.off = true; }).catch(() => {});
     });
   }
@@ -2988,6 +2994,6 @@ onmessage=(e)=>{const j=e.data;try{const r=drawFrame(F,cache,j.doll,j.pose,j.f,j
     return { frames, seq, doll, pose };
   }
 
-  window.ChatShadow = { SCALE, sync, undress, shapeOf, areolaOf, motion, deform, shade, ready: (k) => !!(cur && full(cur.sets[k], nOf(k))), P: () => cur && cur.P,
+  window.ChatShadow = { SCALE, prewarm: (sp) => { try { prewarm(sp || null); } catch (e) { console.warn('chat_shadow prewarm', e); } }, sync, undress, shapeOf, areolaOf, motion, deform, shade, ready: (k) => !!(cur && full(cur.sets[k], nOf(k))), P: () => cur && cur.P,
     test: { render: testRender, poses: () => ['breathe', 'talk', ...REACTS, ...ANGS, ...ANIMS, 'bikini', 'peak', 'fg_r0', 'fg_r1', 'fg_r2', 'fg_w0', 'fg_w1', 'fg_w2', 'fg_rx', 'fg_wx', 'col_d', 'col_q', 'col_s'] } };
 })();

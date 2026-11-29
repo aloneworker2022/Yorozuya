@@ -491,7 +491,9 @@ function skinRgbOf(who) {
 }
 /** 2026-11-29 玩家興奮 0～1（聊天畫面下方的陰莖照這個勃起，pov_penis.js）。 */
 function playerExciteRatio() { try { const p = ensurePlayer(player); return Math.max(0, Math.min(1, (Number(p.climax) || 0) / Math.max(1, climaxMax()))); } catch { return 0; } }
-window.RoomLookProvider = () => (girl ? { look: girl.look || null, outfit: wornOutfit(girl), undressStage: undressStage(girl), belly: Preg.bellyOf(girl), wife: isWifeStage(girl.stage), tier: touchTierOf(girl.stage), angry: girlAngryNow(girl), happy: (Number(girl._happyUntil) || 0) > Date.now(), fingerIn: girl.bodyState?.organs?.vagina?.stuffed === "fingers", ...fingerMood(girl), ...teaseReactLook(girl), squirtSeq: Number(girl.bodyState?.squirt?.seq) || 0, collapsed: isCollapsed(girl), stunned: inSpasm(girl) || stunTier(effectiveStun(girl, "")) === "stun", ...(shadowSkinOn() ? { skin: skinRgbOf(girl) } : {}), posture: postureOf(girl), excite: playerExciteRatio() } : null);
+/** 一個魅子的聊天人偶規格（chat_shadow 的 spec）。2026-11-29：召喚、換衣服時也要給還不是房間那位的魅子算（背景預先畫）。 */
+function lookSpecOf(g) { return g ? { look: g.look || null, outfit: wornOutfit(g), undressStage: undressStage(g), belly: Preg.bellyOf(g), wife: isWifeStage(g.stage), tier: touchTierOf(g.stage), angry: girlAngryNow(g), happy: (Number(g._happyUntil) || 0) > Date.now(), fingerIn: g.bodyState?.organs?.vagina?.stuffed === "fingers", ...fingerMood(g), ...teaseReactLook(g), squirtSeq: Number(g.bodyState?.squirt?.seq) || 0, collapsed: isCollapsed(g), stunned: inSpasm(g) || stunTier(effectiveStun(g, "")) === "stun", ...(shadowSkinOn() ? { skin: skinRgbOf(g) } : {}), posture: postureOf(g), excite: playerExciteRatio() } : null; }
+window.RoomLookProvider = () => lookSpecOf(girl);
 
 // ---------------------------------------------------------------- 房間活動（room_activity.js，房間層執行）
 // 她在房間裡做什麼由 room_character.js 依這裡給的情境挑；開始／定下來的事件回寫到 girl.roomActivity
@@ -3078,6 +3080,8 @@ function pregenTouchBank(who) {
 }
 
 async function pregenSummonBundle(who, opts = {}) {
+  // 2026-11-29 使用者（第一次脫衣服超久）：要找空檔先畫——召喚、出門換好回來要穿的那套、早上換衣服、升階補圖，跟半身立繪一起把聊天人偶整套動作送 RP5 背景算
+  if (opts.portraits && who) { try { window.ChatShadow?.prewarm?.(lookSpecOf(who)); } catch { /* 黑影預熱失敗不影響產圖 */ } }
   // 進房的召喚（抽人、名冊召喚、召回）：圖在畫的同時把摸她的回應產好；圖畫完最多再等 20 秒
   const touchJob = opts.portraits && who?.id && (opts.mode === "arrive" || opts.mode === "back" || !opts.mode)
     ? pregenTouchBank(who).catch(() => null) : null;

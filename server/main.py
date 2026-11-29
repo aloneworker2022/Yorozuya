@@ -8410,6 +8410,8 @@ class ShadowSetReq(BaseModel):
     doll: dict
     pose: str
     prio: int = 5
+    group: str | None = None   # 2026-11-29 背景預先畫的一批（同 group 新的一批 gen 送到 → 舊一批還沒開始的取消）
+    gen: str | None = None
 
 
 def _shadow_ver() -> str:
@@ -8479,14 +8481,27 @@ async def shadow_set(req: ShadowSetReq):
     if meta:
         return {"id": "", "status": "done", "key": key, **meta}
     prio = max(0, min(9, int(req.prio)))
+    group = (req.group or "")[:32] or None
+    gen = (req.gen or "")[:32] or None
+    if group and gen:   # 新的一批預先畫：同 group 舊一批還沒開始的取消（換了衣服、脫了一件，舊的不用畫了）
+        for j in SET_JOBS.values():
+            if j["status"] == "queued" and j.get("group") == group and j.get("gen") != gen and j["key"] != key:
+                j["status"] = "canceled"
+                j.pop("doll", None)
     for jid, j in SET_JOBS.items():   # 同一組已經在排／在算：接著等同一個（要更急就插隊）
         if j["key"] == key and j["status"] in ("queued", "running"):
             j["prio"] = min(j["prio"], prio)
+            if group and gen:
+                j["gen"] = gen   # 還是這一批要的：不要被取消
+            else:
+                j.pop("group", None)   # 前台現在要用（會一直問）：不再是可以取消的預先畫
             return {"id": jid, "status": j["status"], "key": key}
-    for jid in [k for k, j in SET_JOBS.items() if j["status"] in ("done", "error") and time.time() - j["created"] > 6 * 3600]:
+    for jid in [k for k, j in SET_JOBS.items() if j["status"] in ("done", "error", "canceled") and time.time() - j["created"] > 6 * 3600]:
         SET_JOBS.pop(jid, None)
     job_id = uuid.uuid4().hex[:12]
     SET_JOBS[job_id] = {"key": key, "status": "queued", "created": time.time(), "prio": prio, "doll": req.doll, "pose": req.pose}
+    if group and gen:
+        SET_JOBS[job_id].update(group=group, gen=gen)
     if _set_wake is None:
         _set_wake = asyncio.Event()
     if _set_task is None or _set_task.done():
@@ -8508,6 +8523,8 @@ async def shadow_set_status(job_id: str):
         out["elapsed"] = round(time.time() - job.get("started", time.time()), 1)
     elif job["status"] == "error":
         out["error"] = job.get("error", "")
+    elif job["status"] == "canceled":
+        raise HTTPException(410, "預先畫的這組被新的一批取代了，再送一次")
     elif job["status"] == "done":
         meta = _set_meta(job["key"])
         if not meta:
