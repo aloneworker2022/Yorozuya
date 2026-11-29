@@ -1755,7 +1755,7 @@
       sh.part = 'chest';
       if (b.bone) for (const s of [-1, 1]) marks(sh, [[xoff + s * 1.6, S - 1.6], [xoff + s * 4.0, S - 1.2], [xoff + s * 6.4, S - 1.0]], .3);
       else {   // 2026-11-03 鎖骨：淡淡兩條，往外微微上揚、中間留凹（非骨感體型）
-        sh.crease = 1; for (const s of [-1, 1]) marks(sh, [[xoff + s * 1.2, S - 2.7], [xoff + s * 2.6, S - 2.5], [xoff + s * 4.4, S - 1.9]], .2, .26); sh.crease = 0;
+        sh.crease = 1; for (const s of [-1, 1]) marks(sh, [[xoff + s * 1.2, S - 2.7], [xoff + s * 2.6, S - 2.5], [xoff + s * 4.4, S - 1.9]], .05, .3); sh.crease = 0;   // 2026-11-29 浮出來一點（原 .2／.26 在 3× 幾乎看不到；肉色模式畫成鎖骨線）
       }
       sh.part = 'waist';
       { const c0 = sh.crease; sh.crease = 4; marks(sh, [[xoff, zW - 3.1], [xoff, zW - 3.8]], .35, b.belly || b.muscle >= .5 ? .6 : .5); sh.crease = c0; }   // 2026-11-26 肚臍每個體型都畫（露肚臍的白 T 看得到）
@@ -3332,7 +3332,7 @@
         for (const j of [i - width, i + width, i - 1, i + 1]) if (j >= 0 && j < n && Number.isFinite(depth[j]) && hit[j]) { sum += depth[j]; cnt++; }
         depth[i] = cnt ? sum / cnt : 0;
       }
-      return { width, height, anchor: { x: ax * K, y: ay * K }, pixels, depth, knead: kneadOut() };
+      return { width, height, anchor: { x: ax * K, y: ay * K }, pixels, depth, bust, knead: kneadOut() };   // 2026-11-29 bust：每格是不是乳房（1 皮膚、2 乳暈、3 乳頭；聊天肉色陰影分乳房／胸廓用）
     }
     // 2026-11-01 拆圖層樣品：各部位分開算原始資料，每格取最近（tt 最大）的那個，再統一上色。union of SDF＝每格最近的表面，所以結果應與整張一起算相同。
     const PARTS = ['head', 'chest', 'waist', 'hips', 'torso', 'breast', 'armL', 'armR', 'legs', 'over'];   // 2026-11-03 torso 只剩各姿勢另加的小零件（手掌墊、手機…）

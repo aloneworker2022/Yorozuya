@@ -9,7 +9,7 @@
    顯示：聊天先出現黑影（立繪藏起來）；長按黑影的頭 → 換成半身立繪；長按立繪 → 回到黑影（v8）。做愛對話（主圖是做愛步驟圖）、脫衣對話、房間場面不畫，立繪照原本的位置。 */
 (function () {
   'use strict';
-  const DROOM_URL = new URL('../droom/room_doll_chest.js?v=39', (document.currentScript && document.currentScript.src) || location.href).href;
+  const DROOM_URL = new URL('../droom/room_doll_chest.js?v=40', (document.currentScript && document.currentScript.src) || location.href).href;
   const N = 16, NA_OF = { shirt: 22, bra: 36, panties: 32, peak: 24, r_breast: 8, r_groin: 8, r_waist: 8, ang_akimbo: 20, ang_cross: 13, laugh_bend: 23, laugh_back: 23, fg_r0: 12, fg_r1: 12, fg_r2: 12, fg_w0: 12, fg_w1: 12, fg_w2: 12, fg_rx: 8, fg_wx: 8, col_d: 10, col_s: 12, col_q: 8, col_cb: 8, col_cg: 8, col_yb: 8, col_yg: 8, col_f: 8, col_x: 8 }, FPS = { breathe: 4, talk: 7 };
   const REACTS = ['r_breast', 'r_groin', 'r_waist'];   // 被摸的反應（2026-11-20 使用者：摸她時她會反抗、遮擋）
   // 2026-11-25 使用者（調戲不帶感）：反應改跟「態度」走（tease_attitude.js）——拒絕＝stranger（推開、遮住、掙扎）、無奈拒絕＝friend（輕推遮住）、
@@ -1099,71 +1099,71 @@
    *    ——從每格往光的方向在深度圖上走，前面有東西擋（比光線高）就是陰影；③ 陰影色用色相偏移（skinShadow）；
    *  ④ 陰影要成塊：上下左右多數跟自己不同階的孤立點併過去（不要雜點、不要一格一格的鋸齒）。深度跳很大的前後疊：遠的那邊用陰影色（不描黑線）。
    */
-  function skinPass(px, depth, W, Hh, hairMask, skin, scale) {
+  function skinPass(px, depth, W, Hh, hairMask, skin, scale, ex) {
+    // 2026-11-29 使用者（3× 交接，先做胸部）：只用原膚色＋一階暗色。陰影涵蓋脖子、肩、胸廓、軀幹、乳房；
+    //   保留鎖骨線（下面窄窄一道陰影）；乳房外側、下緣淡淡一條輪廓（不畫整圈）；拿掉兩乳之間一路長到胸口的大塊陰影。
+    //   做法：表面朝向改用「同一塊表面（乳房／身體分開、不跨前後疊）上一個窗格的平面擬合」算坡度（窗格約 1.3 人偶單位，2×／3× 一樣大），
+    //   光從左上前方、正面朝前的面一定亮（以前門檻剛好卡在正面，稍微往右斜就暗＝胸口一大塊）；投影只算下巴、乳房、手臂那種大凸出。
+    ex = ex || {};
     const SK = skin, SH = skinShadow(SK);
     const AR = [Math.round(SK[0] * .86), Math.round(SK[1] * .6), Math.round(SK[2] * .62)], NP = [Math.round(SK[0] * .78), Math.round(SK[1] * .5), Math.round(SK[2] * .54)];
     const AR2 = skinShadow(AR, .86, -6, 1.1), NAV = skinShadow(SK, .72, -16, 1.4);   // 肚臍：比陰影再深一點
     const near = (i, c, t) => Math.abs(px[i] - c[0]) <= t && Math.abs(px[i + 1] - c[1]) <= t && Math.abs(px[i + 2] - c[2]) <= t;
-    const n = W * Hh, kind = new Uint8Array(n);   // 0 不管、1 皮膚、2 線、3 乳暈、4 乳頭
+    const n = W * Hh, kind = new Uint8Array(n);   // 0 不管、1 皮膚、2 線、3 乳暈、4 乳頭、5 肚臍
+    const line = new Uint8Array(n);   // 1 鎖骨等摺線、2 乳房輪廓（外側／下緣）：畫成陰影色
+    const bust = ex.bust || null, crease = ex.crease || null, head = ex.head || null;
     for (let k = 0; k < n; k++) {
       const i = k * 4; if (!px[i + 3]) continue;
       // 身體色一律換（頭髮遮罩只用來分頭髮跟輪廓線：兩個顏色幾乎一樣）
-      if (near(i, [51, 45, 64], 3) || near(i, [34, 30, 42], 3) || near(i, [134, 112, 152], 3)) kind[k] = 1;
+      if (near(i, [51, 45, 64], 3) || near(i, [34, 30, 42], 3)) kind[k] = 1;
+      else if (near(i, [134, 112, 152], 3)) { kind[k] = 1; line[k] = 2; }
       else if (near(i, [51, 49, 64], 1)) kind[k] = 5;   // 肚臍
       else if (near(i, [72, 58, 84], 3) || near(i, [48, 38, 55], 3)) kind[k] = 3;
       else if (near(i, [88, 72, 100], 3) || near(i, [58, 48, 66], 3)) kind[k] = 4;
       else if (!(hairMask && hairMask[k]) && (near(i, [30, 24, 40], 3) || near(i, [33, 27, 45], 3) || near(i, [20, 16, 26], 3) || near(i, [45, 39, 58], 3) || near(i, [40, 34, 52], 3) || near(i, [35, 29, 46], 3))) kind[k] = 2;
+      if (crease && crease[k] && kind[k] === 1) line[k] = 1;
     }
-    // render 的 depth＝世界單位 /32 → 乘回 32；畫面一格＝1/scale 世界單位 → 坡度＝Δ深度×scale
-    // depth 裡混了高度（往下一格就淺 1/scale）：D＝depth×32＋y/scale 才是真的「離鏡頭多近」（直立的面 D 不變）
-    const JUMP = 1.6, K = scale || 2, L = (() => { const v = [-.45, -.6, .66], m = Math.hypot(...v); return v.map((x) => x / m); })();
+    // render 的 depth＝世界單位 /32 → 乘回 32；畫面一格＝1/scale 世界單位
+    // depth 裡混了高度（往下一格就淺 1/scale）：D＝depth×32＋y/scale 才是真的「離鏡頭多近」（直立的面 D 不變）；D 的 1 單位＝世界前後 1/1.65
+    const JUMP = 1.6, K = scale || 2, L = (() => { const v = [-.3, -.6, .74], m = Math.hypot(...v); return v.map((x) => x / m); })();   // 光從左上前方、偏上面（乳房下緣、下巴下面才有陰影；側面不會一大片）
     const D = new Float32Array(n).fill(-1e9);
-    for (let k = 0; k < n; k++) if (Number.isFinite(depth[k]) && px[k * 4 + 3]) D[k] = depth[k] * 32 + Math.floor(k / W) / K;
-    // 2026-11-28 使用者（細節不好：肉色陰影一塊塊、腿上直條紋）：表面朝向改用抹平過的深度算（同一塊表面上 5×5 平均，跨過前後疊的不抹），
-    //   一格一格的小起伏不再讓亮暗亂跳
-    const Ds = new Float32Array(n).fill(-1e9);
-    for (let y = 0; y < Hh; y++) for (let x = 0; x < W; x++) {
-      const k = y * W + x; if (!kind[k] || D[k] < -1e8) continue;
-      let sum = 0, cnt = 0;
-      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
-        const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= W || yy >= Hh) continue;
-        const j = yy * W + xx; if (!kind[j] || Math.abs(D[j] - D[k]) > JUMP) continue;
-        sum += D[j] - (dy / K); cnt++;   // 減掉高度那一項再平均（D 混了 y/K），平均完加回來
-      }
-      Ds[k] = sum / cnt;
-    }
-    const dAt = (x, y) => (x < 0 || y < 0 || x >= W || y >= Hh || !kind[y * W + x] ? null : D[y * W + x]);
-    const tone = new Uint8Array(n);   // 1 亮、2 暗（只有皮膚、原本的線）
+    for (let k = 0; k < n; k++) if (kind[k] && Number.isFinite(depth[k])) D[k] = depth[k] * 32 + Math.floor(k / W) / K;
+    const seg = new Uint8Array(n);   // 1 身體、2 乳房（坡度不跨這條界線抹）
+    for (let k = 0; k < n; k++) if (kind[k]) seg[k] = bust && bust[k] >= 1 && bust[k] <= 3 ? 2 : 1;
+    const R = Math.max(2, Math.round(1.3 * K)), LIT = .45, LIT_B = .6;   // 乳房門檻高一點：下面那一彎轉到背光（看得出圓）
+    const tone = new Uint8Array(n);   // 1 亮、2 暗
     // 投影：往光的方向（畫面上左上）一格一格走，光線每走一格往鏡頭升 rise；路上有東西比光線高（更靠近鏡頭）＝被擋住
-    const lxy = Math.hypot(L[0], L[1]), sdx = L[0] / lxy, sdy = L[1] / lxy, rise = 1.65 * L[2] / lxy / K, STEPS = Math.round(6 * K), BIAS = 2.6;   // D＝1.65×世界前後（render 的深度比例）；投影最長約 6 單位、要凸出 2.6 以上才算（下巴、乳房、手臂；大腿、肚子那種小起伏不算），頭髮不投影（長髮垂在胸前會蓋掉整片）
-    const castShadow = (x, y, d0) => {
+    const lxy = Math.hypot(L[0], L[1]), sdx = L[0] / lxy, sdy = L[1] / lxy, rise = 1.65 * L[2] / lxy / K, STEPS = Math.round(6 * K), BIAS = 2.6;
+    // 擋光的是下巴（投到脖子）或乳房（投到胸廓、肚子）時門檻低很多：凸出不多也要有一道陰影
+    const castShadow = (x, y, d0, k0) => {
+      const hk = head && head[k0], bk = seg[k0] === 2;
       for (let t = 2; t <= STEPS; t++) {
         const xx = Math.round(x + sdx * t), yy = Math.round(y + sdy * t);
         if (xx < 0 || yy < 0 || xx >= W || yy >= Hh) return false;
         const j = yy * W + xx; if (hairMask && hairMask[j]) continue;
-        if (D[j] > d0 + t * rise + BIAS) return true;
+        const b = head && head[j] && !hk ? .5 : seg[j] === 2 && !bk ? .9 : BIAS;
+        if (D[j] > d0 + t * rise + b) return true;
       }
       return false;
     };
     for (let y = 0; y < Hh; y++) for (let x = 0; x < W; x++) {
-      const k = y * W + x, t = kind[k]; if (!t) continue;
-      const d0 = D[k];
-      let edge = false, gx = 0, gy = 0, nx = 0, ny = 0;
-      const s0 = Ds[k] > -1e8 ? Ds[k] : d0;
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const q = dAt(x + dx, y + dy);
-        if (q == null) { nx += dx; ny += dy; continue; }   // 外面是空的：那個方向就是表面朝外的方向
-        if (q - d0 > JUMP) { edge = true; continue; }       // 前面疊著別的部位：這一格是遠的那邊
-        if (Math.abs(q - d0) > JUMP) continue;
-        const j = (y + dy) * W + x + dx, qs = Ds[j] > -1e8 ? Ds[j] : q;   // 坡度用抹平過的
-        gx += dx * (qs - s0) / 2; gy += dy * (qs - s0) / 2;
+      const k = y * W + x; if (!kind[k] || D[k] < -1e8) { if (kind[k]) tone[k] = 1; continue; }
+      const d0 = D[k], sg = seg[k];
+      // 平面擬合：同一塊表面的格子，坡度＝Σdx·Δ／Σdx²（x、y 分開）
+      let sxx = 0, sxd = 0, syy = 0, syd = 0, out = 0, ox = 0, oy = 0, behind = false;
+      for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+        if (dx * dx + dy * dy > R * R + .5) continue;
+        const xx = x + dx, yy = y + dy, j = yy * W + xx;
+        if (xx < 0 || yy < 0 || xx >= W || yy >= Hh || !kind[j]) { if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) { ox += dx; oy += dy; out++; } continue; }
+        const dd = D[j] - d0;
+        if (Math.abs(dx) + Math.abs(dy) === 1 && dd > JUMP && seg[j] !== sg) behind = true;   // 旁邊有別的部位疊在前面：這格是被擋住的那邊
+        if (seg[j] !== sg || Math.abs(dd) > JUMP * (1 + Math.hypot(dx, dy) / K)) continue;
+        sxx += dx * dx; sxd += dx * dd; syy += dy * dy; syd += dy * dd;
       }
-      let lit;
-      if (edge) lit = false;
-      else {
-        let nn = [-gx * K + nx * .9, -gy * K + ny * .9, 1]; const m = Math.hypot(...nn); nn = nn.map((v) => v / m);
-        lit = nn[0] * L[0] + nn[1] * L[1] + nn[2] * L[2] > .62 && !castShadow(x, y, d0);
-      }
+      const gx = sxx ? sxd / sxx : 0, gy = syy ? syd / syy : 0;   // 每一格畫面 D 變多少
+      // 世界坡度＝gx·K/1.65；外框（旁邊是空的）再往外推，輪廓那一圈朝外
+      let nn = [-gx * K / 1.65 + ox * .35, -gy * K / 1.65 + oy * .35, 1]; const m = Math.hypot(...nn); nn = nn.map((v) => v / m);
+      const lit = !behind && nn[0] * L[0] + nn[1] * L[1] + nn[2] * L[2] > (sg === 2 ? LIT_B : LIT) && !castShadow(x, y, d0, k);
       tone[k] = lit ? 1 : 2;
     }
     // 陰影成塊：上下左右（皮膚格）有 3 格以上跟自己不同階 → 併過去（跑兩次）
@@ -1171,13 +1171,13 @@
       const t2 = tone.slice();
       for (let y = 0; y < Hh; y++) for (let x = 0; x < W; x++) {
         const k = y * W + x; if (!tone[k] || kind[k] > 2) continue;
-        let same = 0, other = 0, cnt = 0;
-        for (const j of [x > 0 ? k - 1 : -1, x < W - 1 ? k + 1 : -1, y > 0 ? k - W : -1, y < Hh - 1 ? k + W : -1]) if (j >= 0 && tone[j] && kind[j] <= 2) { cnt++; if (tone[j] === tone[k]) same++; else other++; }
+        let other = 0, cnt = 0;
+        for (const j of [x > 0 ? k - 1 : -1, x < W - 1 ? k + 1 : -1, y > 0 ? k - W : -1, y < Hh - 1 ? k + W : -1]) if (j >= 0 && tone[j] && kind[j] <= 2) { cnt++; if (tone[j] !== tone[k]) other++; }
         if (cnt >= 3 && other >= 3) t2[k] = 3 - tone[k];
       }
       tone.set(t2);
     }
-    // 2026-11-28 再清一次：八方向裡 6 格以上跟自己不同就翻；連在一起太小的碎塊（約 12 格以下）併到周圍那一階
+    // 八方向裡 6 格以上跟自己不同就翻；連在一起太小的碎塊（約 3 人偶單位² 以下）併到周圍那一階
     for (let pass = 0; pass < 2; pass++) {
       const t2 = tone.slice();
       for (let y = 1; y < Hh - 1; y++) for (let x = 1; x < W - 1; x++) {
@@ -1204,6 +1204,8 @@
         if (comp.length < MIN && border > 0) for (const k of comp) tone[k] = 3 - tv;
       }
     }
+    // 鎖骨線：線本身＋正下方一格（窄陰影）；乳房輪廓（外側、下緣）一格
+    for (let k = 0; k < n; k++) if (line[k] && kind[k] === 1) { tone[k] = 2; if (line[k] === 1 && k + W < n && kind[k + W] === 1 && !line[k + W]) tone[k + W] = 2; }
     for (let k = 0; k < n; k++) {
       const t = kind[k]; if (!t) continue;
       const i = k * 4, lit = tone[k] === 1;
@@ -1264,6 +1266,27 @@
       const faceY = (y - headBox.top) / (headBox.chin - headBox.top);
       const cheekShadow = c === 1 && faceY > .24 && faceY < .94 && side > .47 + .16 * (1 - faceY);
       const j = i * 4, q = cheekShadow ? MID : col[c]; px[j] = q[0]; px[j + 1] = q[1]; px[j + 2] = q[2]; px[j + 3] = 255;
+    }
+    // 2026-11-29 下巴投在脖子上的陰影：每一行找臉模最下面那條下巴線，往下一小段塗陰影色（光從左上：右邊長一點）
+    const hh1 = headBox.chin - headBox.top, yJ0 = Math.round(headBox.top + .6 * hh1), half = 30 * k;
+    const jawAt = (x, y) => {   // 這一格蓋到的臉模那一整塊裡有沒有下巴線（2× 時一格＝臉模好幾格，只取中心會漏掉細線）
+      const s0 = 1 / k, fx = (x - headBox.cx) / k, mx0 = F0.cx + (mir ? -fx - s0 : fx), my0 = F0.top + (y - headBox.top) / k;
+      for (let my = Math.floor(my0); my < Math.ceil(my0 + s0); my++) for (let mx = Math.floor(mx0); mx < Math.ceil(mx0 + s0); mx++) {
+        const gx = mx - F0.x0, gy = my - F0.y0; if (gx < 0 || gy < 0 || gx >= F0.w || gy >= F0.h) continue;
+        const c = F0.grid[gy * F0.w + gx]; if (c === 2 || c === 3) return true;
+      }
+      return false;
+    };
+    for (let x = xA; x <= xB; x++) {
+      let jy = -1; for (let y = yEnd; y >= yJ0 && jy < 0; y--) jawAt(x, y) && (jy = y);
+      if (jy < 0 || jy + 1 >= Hh) continue;
+      const i1 = (jy + 1) * W + x; if (!px[i1 * 4 + 3] || hairMask[i1]) continue;
+      const u = Math.max(0, Math.min(1, (x + .5 - headBox.cx) / half)), hb = Math.max(2, Math.round(hh1 * (.06 + .06 * u)));
+      for (let y = jy - 1; y < jy; y++) { const i = y * W + x, j = i * 4; if (px[j] === MID[0] && px[j + 1] === MID[1] && px[j + 2] === MID[2]) { px[j] = SH[0]; px[j + 1] = SH[1]; px[j + 2] = SH[2]; } }   // 下巴線那一兩格也併進陰影（不要淡色的點）
+      for (let y = jy; y <= Math.min(Hh - 1, jy + hb); y++) {
+        const i = y * W + x; if (!px[i * 4 + 3] || hairMask[i] || !(moldAt(x, y) === 1 || (tone && tone[i]))) break;
+        const j = i * 4; px[j] = SH[0]; px[j + 1] = SH[1]; px[j + 2] = SH[2]; px[j + 3] = 255; if (tone) tone[i] = 2;
+      }
     }
   }
   /** Connected, four-tone hair clusters, lit from the same upper left as the skin.
@@ -1365,6 +1388,11 @@
     const run = (keep, bare) => F.render(doll, body, 0, 0, { scale, cv, shape, deform: (sh, P, H) => { deform(sh, P, H, m); if (!capH.h) capH.h = sh._hands; sh.prims = sh.prims.filter(doll._noHair ? (p) => p.mat !== 1 && keep(p) : keep); if (bare && sh.areolaStamps) sh.areolaStamps.length = 0; } });   // bare：衣服那幾層不畫乳暈印子（印子會蓋在衣服上面）
     const hasU = base.sh.prims.some(p => p.cloth && p.under), hasO = base.sh.prims.some(p => p.cloth && !p.under);
     const r = run(p => !p.cloth);
+    let creaseM = null;   // 2026-11-29 肉色模式：鎖骨等摺線（shade 會把它換成身體色）先記下來
+    if (Array.isArray(doll._skin)) {   // 摺線那層另外畫：線埋在皮膚下面一點點（站姿肩膀一斜，鎖骨就被蓋掉一邊）也算看得到
+      const q = r.pixels, cr = run(p => p.crease === 1 && p.part === 'chest'), cd = cr.depth, rd0 = r.depth; creaseM = new Uint8Array(q.length / 4);
+      for (let k = 0; k < creaseM.length; k++) if (q[k * 4 + 3] && ((q[k * 4] === 90 && q[k * 4 + 1] === 60 && q[k * 4 + 2] === 60) || (cr.pixels[k * 4 + 3] && cd[k] > rd0[k] - 1.6 / 32))) creaseM[k] = 1;
+    }
     shade(r.pixels);
     const armDark = !!(doll._mode || m.react || m.ang || doll._stance === 'cross' || (m.fg && /^c[dsq]$/.test(m.fg.kind)));   // 癱坐：撐地的手臂在身體兩側，要看得出來
     if (armDark) {   // 脫光後的姿勢、被摸的反應、生氣說話、站姿抱胸（2026-11-24）：手臂疊在身體前面的地方加深（使用者：半透明的影子疊兩層＝比較深；不用淺色）
@@ -1380,9 +1408,10 @@
     if (Array.isArray(doll._skin)) {   // 2026-11-25 測試：肉色＋一階陰影（頭髮另外畫一層當遮罩，不換色）
       const hr = run(p => p.mat === 1), hp = hr.pixels, hd = hr.depth, rd = r.depth, n = r.width * r.height, hm = new Uint8Array(n);
       for (let k = 0; k < n; k++) if (hp[k * 4 + 3] && !(rd[k] > hd[k] + .5 / 32)) hm[k] = 1;   // depth＝世界單位/32：身體比頭髮前面半格以上＝不是頭髮（臉蓋在後面的長髮前面）
-      const tone = skinPass(r.pixels, rd, r.width, r.height, hm, doll._skin, scale);
-      // 臉：用空白臉模（頭頂、下巴、中線照光頭那層的頭找）
+      // 臉：用空白臉模（頭頂、下巴、中線照光頭那層的頭找）；頭那層也給陰影用（下巴投到脖子上）
       const hh = run(p => p.part === 'head' && p.mat === 0 && !p.cloth), hpx = hh.pixels, Wd = hh.width;
+      const headM = new Uint8Array(n); for (let k = 0; k < n; k++) if (hpx[k * 4 + 3] && !(rd[k] > hh.depth[k] + .5 / 32)) headM[k] = 1;
+      const tone = skinPass(r.pixels, rd, r.width, r.height, hm, doll._skin, scale, { bust: r.bust, crease: creaseM, head: headM });
       let top = -1, bot = -1, sx = 0, sn = 0;
       for (let k = 0; k < n; k++) if (hpx[k * 4 + 3]) { const y = Math.floor(k / Wd); if (top < 0) top = y; bot = y; }
       if (top >= 0) { const mid = Math.round(top + (bot - top) * .45); for (let x = 0; x < Wd; x++) if (hpx[(mid * Wd + x) * 4 + 3]) { sx += x; sn++; } }
