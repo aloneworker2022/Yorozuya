@@ -1138,19 +1138,42 @@
     const bTop = [1e9, 1e9], bBot = [-1, -1];
     for (let k = 0; k < n; k++) if (kind[k] && bust && bust[k] >= 1 && bust[k] <= 3) { const sd = k % W < arX ? 0 : 1, y = Math.floor(k / W); if (y < bTop[sd]) bTop[sd] = y; if (y > bBot[sd]) bBot[sd] = y; }
     const upper = (x, y) => { const sd = x < arX ? 0 : 1; return bBot[sd] >= 0 && y < bTop[sd] + .55 * (bBot[sd] - bTop[sd]); };
-    const R = Math.max(2, Math.round(1.3 * K)), LIT = .45, LIT_B = .38;
-    const LB = (() => { const v = [-.12, -.62, .78], m = Math.hypot(...v); return v.map((x) => x / m); })();   // 乳房門檻高一點：下面那一彎轉到背光（看得出圓）
+    // 2026-11-29 第五版（使用者：巨乳陰影不對，乳房是圓的、要飽滿）：深度圖在大乳房正面一大片太平，只有最底下轉暗＝像扁的圓盤。
+    //   乳房改用「橢球」朝向：每邊以乳暈中心為球心，往外／往內／往上／往下各用乳房邊界當半徑，n＝(u, v, √(1−u²−v²))；
+    //   明暗交界就是一道順著球面的弧（下緣、離光那側的月牙），亮面在中間偏左上。
+    //   橫向用「這一列」乳房的左右邊界（木瓜型乳暈長在外側底下，拿乳暈當球心內側會整片暗）；上下以乳暈高度為中心、到乳房上下緣。
+    const rowA = [new Int16Array(Hh).fill(-1), new Int16Array(Hh).fill(-1)], rowB = [new Int16Array(Hh).fill(-1), new Int16Array(Hh).fill(-1)];
+    for (let k = 0; k < n; k++) if (seg[k] === 2) { const x = k % W, y = Math.floor(k / W), sd = x < arX ? 0 : 1; if (rowA[sd][y] < 0 || x < rowA[sd][y]) rowA[sd][y] = x; if (x > rowB[sd][y]) rowB[sd][y] = x; }
+    const ell = [null, null];
+    for (let sd = 0; sd < 2; sd++) {
+      let sy = 0, c = 0;
+      for (let k = 0; k < n; k++) if ((kind[k] === 3 || kind[k] === 4) && (k % W < arX ? 0 : 1) === sd) { sy += Math.floor(k / W); c++; }
+      if (!c || bBot[sd] < 0) continue;
+      const cy = sy / c, m = 1.5 * K;
+      ell[sd] = { cy, rU: Math.max(m, cy - bTop[sd] + .5), rD: Math.max(m, bBot[sd] - cy + .5) };
+    }
+    const ellN = (x, y) => {
+      const sd = x < arX ? 0 : 1, e = ell[sd], a0 = rowA[sd][y], b0 = rowB[sd][y]; if (!e || a0 < 0) return null;
+      const half = Math.max(1.5 * K, (b0 - a0 + 1) / 2), dy = y + .5 - e.cy, v = dy / (dy > 0 ? e.rD : e.rU);
+      let u = (x + .5 - (a0 + b0 + 1) / 2) / half;
+      if (v < 0) u *= 1 + .6 * v;   // 上半：往胸口平順接上去，側面朝向收小（不要內側一條暗長到上緣）
+      const q = u * u + v * v;
+      const z = Math.sqrt(Math.max(0, 1 - Math.min(1, q))), mm = Math.hypot(u, v, z) || 1;
+      return [u / mm, v / mm, z / mm];
+    };
+    const R = Math.max(2, Math.round(1.3 * K)), LIT = .45, LIT_B = .42;
+    const LB = (() => { const v = [-.32, -.5, .8], m = Math.hypot(...v); return v.map((x) => x / m); })();   // 乳房：左上前方（月牙在右下）   // 乳房門檻高一點：下面那一彎轉到背光（看得出圓）
     const tone = new Uint8Array(n);   // 1 亮、2 暗
     // 投影：往光的方向（畫面上左上）一格一格走，光線每走一格往鏡頭升 rise；路上有東西比光線高（更靠近鏡頭）＝被擋住
     const lxy = Math.hypot(L[0], L[1]), sdx = L[0] / lxy, sdy = L[1] / lxy, rise = 1.65 * L[2] / lxy / K, STEPS = Math.round(6 * K), BIAS = 2.6;
     // 擋光的是下巴（投到脖子）或乳房（投到胸廓、肚子）時門檻低很多：凸出不多也要有一道陰影
     const castShadow = (x, y, d0, k0) => {
-      const hk = head && head[k0], bk = seg[k0] === 2;
+      const hk = head && head[k0], bk = seg[k0] === 2, up0 = upper(x, y);
       for (let t = 2; t <= STEPS; t++) {
         const xx = Math.round(x + sdx * t), yy = Math.round(y + sdy * t);
         if (xx < 0 || yy < 0 || xx >= W || yy >= Hh) return false;
         const j = yy * W + xx; if (hairMask && hairMask[j]) continue;
-        const b = head && head[j] && !hk ? .5 : seg[j] === 2 && !bk ? .9 : BIAS;
+        const b = head && head[j] && !hk ? .5 : seg[j] === 2 && !bk && !up0 ? .9 : BIAS;   // 乳房投影只投到乳房下半那一段（木瓜型乳房很早就凸出來，不要在乳溝胸口投一條長影）
         if (D[j] > d0 + t * rise + b) return true;
       }
       return false;
@@ -1173,6 +1196,7 @@
       // 世界坡度＝gx·K/1.65；外框（旁邊是空的）再往外推，輪廓那一圈朝外
       let nn = [-gx * K / 1.65 + ox * .35, -gy * K / 1.65 + oy * .35, 1]; const m = Math.hypot(...nn); nn = nn.map((v) => v / m);
       const up = upper(x, y); if (behind && up) behind = false;
+      if (sg === 2) { const en = ellN(x, y); if (en) nn = en; }
       const LL = sg === 2 ? LB : L;   // 乳房用偏正上方的光：明暗交界是一道弧（下半圓），內側上半不會長出一條暗線
       const lit = !behind && nn[0] * LL[0] + nn[1] * LL[1] + nn[2] * LL[2] > (sg === 2 ? LIT_B : LIT) && !castShadow(x, y, d0, k);
       tone[k] = lit ? 1 : 2;
