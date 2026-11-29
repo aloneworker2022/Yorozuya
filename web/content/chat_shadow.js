@@ -75,7 +75,8 @@
   function pantyPiece(p) { return !!p.cloth && ((p.under && p.cloth !== 1 && p.cloth !== 2) || p.bik === 'bot'); }
   const ANIMS = ['shirt', 'bra', 'panties'];   // 脫衣動畫：undress.stage 0→1 脫 T 恤、1→2 脫胸罩、2→3 脫內褲
   const nOf = (pose) => NA_OF[pose] || N;
-  const SCALE = 2, CV = { w: 84, h: 134, ax: 42, ay: 131, tMax: 40, tMin: -45 };   // 手抬起來也在框內；腳底固定在 ay
+  const SCALE = 3, CV = {   // 2026-11-29 使用者看過 2×／3×／4× 對照選 3×：真正算 3 倍像素（站姿 252×402），畫面上顯示大小不變（CSS 照高度縮放）
+    w: 84, h: 134, ax: 42, ay: 131, tMax: 40, tMin: -45 };   // 手抬起來也在框內；腳底固定在 ay
   // 坐著（美人魚坐姿，脫衣時）：腿往右收比較寬、人比較矮 → 自己的畫布（顯示時一樣撐滿高度＝坐著的她看起來比較大）
   const CV_SIT = { w: 116, h: 100, ax: 56, ay: 94, tMax: 70, tMin: -70 };   // 上面留空間給脫 T 恤時舉到頭上的手
   const CV_SIT_LOW = { w: 116, h: 76, ax: 56, ay: 72, tMax: 70, tMin: -70 };   // 一般聊天坐著（妻子摸自己）：手不會舉過頭 → 上面不留空，人顯示得比較大
@@ -2258,8 +2259,9 @@ onmessage=(e)=>{const j=e.data;try{const r=drawFrame(F,cache,j.doll,j.pose,j.f,j
     const img = cur && cur.sets[mode] && cur.sets[mode].find(Boolean); if (!img) return false;
     const { width: w, height: h, data } = img, A = (xx, yy) => xx >= 0 && yy >= 0 && xx < w && yy < h && data[(yy * w + xx) * 4 + 3] > 0;
     let top = -1; for (let yy = 0; yy < h && top < 0; yy++) for (let xx = 0; xx < w; xx++) if (A(xx, yy)) { top = yy; break; }
-    if (top < 0 || y < top - 8 || y > top + ((cur.cv || CV).ay * SCALE - top) * .16) return false;
-    for (let dy = -8; dy <= 8; dy += 2) for (let dx = -8; dx <= 8; dx += 2) if (A(Math.round(x + dx), Math.round(y + dy))) return true;
+    const tol = 4 * SCALE;   // 容許範圍照倍率（2× 時 8 格）
+    if (top < 0 || y < top - tol || y > top + ((cur.cv || CV).ay * SCALE - top) * .16) return false;
+    for (let dy = -tol; dy <= tol; dy += SCALE) for (let dx = -tol; dx <= tol; dx += SCALE) if (A(Math.round(x + dx), Math.round(y + dy))) return true;
     return false;
   }
   /** 畫布像素 → 摸到哪一區（照她的身體比例 P：S 肩線、C 胯下、T 軀幹長；droom 橫向拉寬 1.1）。 */
@@ -2416,7 +2418,7 @@ onmessage=(e)=>{const j=e.data;try{const r=drawFrame(F,cache,j.doll,j.pose,j.f,j
         const h1 = Math.sin(j * 12.9898 + a * .013) * 43758.5453, r1 = h1 - Math.floor(h1), h2 = Math.sin(j * 78.233 + a * .07) * 12345.678, r2 = h2 - Math.floor(h2);
         const core = j % 3 === 0, ang = r1 * 2 * Math.PI, spread = (core ? 8 : 22) * (0.35 + .65 * r2);
         const [x, z] = pos(j, tau, ang, spread), [px, py] = fgPx(x, z);
-        const k = 1 - Math.exp(-tau / .06), sz = 1 + Math.round(3 * Math.min(1, k * 1.2)), al = Math.round(235 * (1 - Math.max(0, (u - .55) / .45)));
+        const k = 1 - Math.exp(-tau / .06), sz = Math.max(1, Math.round((1 + 3 * Math.min(1, k * 1.2)) * SCALE / 2)), al = Math.round(235 * (1 - Math.max(0, (u - .55) / .45)));
         // 剛噴出去（很快）：往回拉一條殘影
         if (tau < .14) {
           const [x0, z0] = pos(j, Math.max(0, tau - .03), ang, spread), [qx, qy] = fgPx(x0, z0), n = Math.max(1, Math.ceil(Math.hypot(px - qx, py - qy)));
@@ -2818,6 +2820,6 @@ onmessage=(e)=>{const j=e.data;try{const r=drawFrame(F,cache,j.doll,j.pose,j.f,j
     return { frames, seq, doll, pose };
   }
 
-  window.ChatShadow = { sync, undress, shapeOf, areolaOf, motion, deform, shade, ready: (k) => !!(cur && full(cur.sets[k], nOf(k))), P: () => cur && cur.P,
+  window.ChatShadow = { SCALE, sync, undress, shapeOf, areolaOf, motion, deform, shade, ready: (k) => !!(cur && full(cur.sets[k], nOf(k))), P: () => cur && cur.P,
     test: { render: testRender, poses: () => ['breathe', 'talk', ...REACTS, ...ANGS, ...ANIMS, 'bikini', 'peak', 'fg_r0', 'fg_r1', 'fg_r2', 'fg_w0', 'fg_w1', 'fg_w2', 'fg_rx', 'fg_wx', 'col_d', 'col_q', 'col_s'] } };
 })();

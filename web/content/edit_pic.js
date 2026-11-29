@@ -600,7 +600,7 @@ const BUST_Z = 4;
 function drawBust() {
   const cv = $("face-bust"), fr = FACE.frame, hd = FACE.head;
   if (!fr) return;
-  const top = hd ? hd.top : 0, c = { x: 0, y: Math.max(0, top - 4), w: fr.width, h: Math.min(fr.height - Math.max(0, top - 4), 112) };
+  const top = hd ? hd.top : 0, c = { x: 0, y: Math.max(0, top - 4), w: fr.width, h: Math.min(fr.height - Math.max(0, top - 4), Math.round(112 * fr.width / 168)) };   // 112 格是 2× 時的高度：照黑影實際解析度換算
   FACE.crop = c;
   const Z = BUST_Z, W = fr.width;
   cv.width = c.w * Z; cv.height = c.h * Z;

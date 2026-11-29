@@ -216,7 +216,7 @@
   </div>
   <div id="cst-frame" class="mini"></div>
 </details>
-<script src="/content/chat_shadow.js?v=118"></script>
+<script src="/content/chat_shadow.js?v=119"></script>
 <script>
 (() => {
   const POSE_ZH = { breathe: '呼吸', talk: '說話', r_breast: '被摸：胸部', r_groin: '被摸：下體', r_waist: '被摸：腰臀',
@@ -247,7 +247,7 @@
   /** 播放算好的格子（本機算或後台算都一樣）：res＝{frames: ImageData[], seq: [[格, 毫秒]…], pose}。 */
   function playFrames(res, my, pose) {
     const cv = $('cst-cv'), ctx = cv.getContext('2d'), z = +$('cst-zoom').value, f0 = res.frames[0];
-    cv.width = f0.width; cv.height = f0.height; cv.style.width = f0.width * z / 2 + 'px'; cv.style.height = f0.height * z / 2 + 'px';
+    cv.width = f0.width; cv.height = f0.height; const sc = (window.ChatShadow && window.ChatShadow.SCALE) || 2; cv.style.width = f0.width * z / sc + 'px'; cv.style.height = f0.height * z / sc + 'px';   // 2026-11-29 3×：顯示大小照倍率換算
     let k = 0;
     const step = () => {
       if (my !== token) return;
