@@ -34,6 +34,17 @@
     const h = clamp01((pa[0] * ba[0] + pa[1] * ba[1] + pa[2] * ba[2]) / (ba[0] * ba[0] + ba[1] * ba[1] + ba[2] * ba[2]));
     return [Math.hypot(pa[0] - ba[0] * h, pa[1] - ba[1] * h, pa[2] - ba[2] * h) - r, h];
   }
+  /** 兩端粗細不同的膠囊（iq 的 round cone）：a 端半徑 r1、b 端 r2。 */
+  function roundCone(p, a, b, r1, r2) {
+    const ba = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], pa = [p[0] - a[0], p[1] - a[1], p[2] - a[2]];
+    const l2 = ba[0] * ba[0] + ba[1] * ba[1] + ba[2] * ba[2], rr = r1 - r2, a2 = l2 - rr * rr, il2 = 1 / l2;
+    const y = pa[0] * ba[0] + pa[1] * ba[1] + pa[2] * ba[2], z = y - l2;
+    const xv = [pa[0] * l2 - ba[0] * y, pa[1] * l2 - ba[1] * y, pa[2] * l2 - ba[2] * y], x2 = xv[0] * xv[0] + xv[1] * xv[1] + xv[2] * xv[2], y2 = y * y * l2, z2 = z * z * l2;
+    const k = Math.sign(rr) * rr * rr * x2;
+    if (Math.sign(z) * a2 * z2 > k) return Math.sqrt(x2 + z2) * il2 - r2;
+    if (Math.sign(y) * a2 * y2 < k) return Math.sqrt(x2 + y2) * il2 - r1;
+    return (Math.sqrt(x2 * a2 * il2) + y * rr) * il2 - r1;
+  }
   const sphere = (p, c, r) => Math.hypot(p[0] - c[0], p[1] - c[1], p[2] - c[2]) - r;
   const ellip = (p, c, rr) => { const q = [(p[0] - c[0]) / rr[0], (p[1] - c[1]) / rr[1], (p[2] - c[2]) / rr[2]]; const k = Math.hypot(q[0], q[1], q[2]); return (k - 1) * Math.min(rr[0], rr[1], rr[2]); };
   const smin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * .25; };
@@ -50,13 +61,14 @@
     const bare = ease(clamp01((e - .3) / .4));    // 龜頭露出來多少（包皮往後退）
     const gl = r * 1.55, gc = [tip[0] - d2[0] * gl * .45, tip[1] - d2[1] * gl * .45, tip[2] - d2[2] * gl * .45];
     const sag = lerp(.75, .15, k);
-    return { base, mid, tip, r, d2, bare, gl, gc, gr: r * lerp(1.0, 1.14, bare),
+    const rb = r * lerp(.92, .7, up);   // 根部比較細；往上翹時更細（使用者 2026-11-29）
+    return { base, mid, tip, r, rb, d2, bare, gl, gc, gr: r * lerp(1.0, 1.14, bare),
       balls: [[-1.05, -.6, -1.7 - sag], [1.05, -.6, -1.8 - sag]], br: lerp(1.6, 1.45, k) };
   }
   /** 三層分開算（陰莖永遠畫在最前面：從上往下看，垂下來的陰莖蓋在陰囊前面）：回傳 [距離, 部位]，1 莖、2 龜頭、3 陰囊、4 陰毛。 */
   function sdfPenis(p, S) {
-    const s1 = capsule(p, S.base, S.mid, S.r), s2 = capsule(p, S.mid, S.tip, S.r);
-    let d = Math.min(s1[0], s2[0]);   // 兩段直接接（smin 會在接縫撐出一圈凸起）
+    const s1 = roundCone(p, S.base, S.mid, S.rb, S.r), s2 = capsule(p, S.mid, S.tip, S.r);
+    let d = Math.min(s1, s2[0]);   // 兩段直接接（smin 會在接縫撐出一圈凸起）
     const gd = capsule(p, S.gc, S.tip, S.gr * .92)[0];   // 龜頭：前端稍微寬一點（冠狀溝那圈凸起）；包皮蓋著時跟莖差不多粗
     if (s2[1] > .55) d = Math.min(d, gd);
     const segL = Math.max(.01, Math.hypot(S.tip[0] - S.mid[0], S.tip[1] - S.mid[1], S.tip[2] - S.mid[2]));
