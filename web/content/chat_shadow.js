@@ -1723,7 +1723,8 @@ onmessage=(e)=>{const j=e.data;try{const r=drawFrame(F,cache,j.doll,j.pose,j.f,j
         console.warn('chat_shadow: RP5 算圖不行，改手機自己算', pose, e.message);
         if (job.dead) return;
         const add = []; for (let f = 0; f < n; f++) if (!job.sets[pose][f]) add.push([pose, f]);
-        job.todo = add.concat(job.todo || []);
+        // 2026-11-29 修：一整批都退回手機時，以前每組都插到最前面（最後失敗的最先算，順序整個亂掉）→ 急的（摸、噴水、脫衣：prio ≤1）才插隊，其他照原本順序接在後面
+        job.todo = me.prio <= 1 ? add.concat(job.todo || []) : (job.todo || []).concat(add);
         if (!job.running) runLocal(job);
       }
     })();
@@ -1826,15 +1827,19 @@ onmessage=(e)=>{const j=e.data;try{const r=drawFrame(F,cache,j.doll,j.pose,j.f,j
       if (st < 3) { const a = animOf(doll, st); job.anim = a; job.sets[a] = []; for (let f = 0; f < nOf(a); f++) todo.push([a, f]); }
     } else {
       // 順序（使用者：摸她沒動作）：先第一格呼吸（人先出來）→ 被摸的反應（站著才摸得到）→ 其他呼吸 → 說話
+      // 2026-11-29 使用者（3× 之後脫衣、高潮倒下變得不容易）：3× 一格要算比較久，排在後面的脫衣動畫、癱坐常常還沒好
+      //   → 癱坐「坐下去」和「站著脫下一件」排到被摸的反應後面、其他呼吸前面先算（癱坐循環、脫完以後照舊排後面）
       todo.push(['breathe', 0]);
-      const RP = reactPoses(s);
-      if (cvOf(doll) === CV) for (const r of RP.now) { job.sets[r] = []; for (let f = 0; f < NA_OF[r]; f++) todo.push([r, f]); }
+      const RP = reactPoses(s), standing = cvOf(doll) === CV;
+      if (standing) for (const r of RP.now) { job.sets[r] = []; for (let f = 0; f < NA_OF[r]; f++) todo.push([r, f]); }
+      if (standing && doll._mode !== 'touch') { job.sets.col_d = []; for (let f = 0; f < NA_OF.col_d; f++) todo.push(['col_d', f]); }
+      if (standing && st < 3) { const a = animOf(doll, st); job.sets[a] = []; for (let f = 0; f < nOf(a); f++) todo.push([a, f]); }
       for (let f = 1; f < N; f++) todo.push(['breathe', f]);
       for (let f = 0; f < N; f++) todo.push(['talk', f]);
       if (cvOf(doll) === CV) for (const r of RP.more) { job.sets[r] = []; for (let f = 0; f < NA_OF[r]; f++) todo.push([r, f]); }   // 態度變了才用到的反應
       if (cvOf(doll) === CV && !doll._mode) for (const a of ANGS_PLAY) { job.sets[a] = []; for (let f = 0; f < NA_OF[a]; f++) todo.push([a, f]); }   // 生氣說話（站著、還沒脫光）
       if (doll._mode === 'touch') { job.sets.peak = []; for (let f = 0; f < NA_OF.peak; f++) todo.push(['peak', f]); }   // 忽然仰頭（偶爾播）
-      if (cvOf(doll) === CV && doll._mode !== 'touch') for (const c of ['col_d', 'col_q', 'col_s']) { job.sets[c] = []; for (let f = 0; f < NA_OF[c]; f++) todo.push([c, f]); }   // 噴水後癱坐（2026-11-22）：先在背景算好（算過的存起來，下次直接拿），放開時才坐得下去
+      if (cvOf(doll) === CV && doll._mode !== 'touch') for (const c of ['col_q', 'col_s']) { job.sets[c] = []; for (let f = 0; f < NA_OF[c]; f++) todo.push([c, f]); }   // 噴水後癱坐（2026-11-22）：先在背景算好（算過的存起來，下次直接拿），放開時才坐得下去
     }
     job.todo = todo; job.doll = doll; job.running = 0;
     runJob(job);
@@ -1874,16 +1879,18 @@ onmessage=(e)=>{const j=e.data;try{const r=drawFrame(F,cache,j.doll,j.pose,j.f,j
     const modes = st >= 3 && s.wife ? ['fondle', 'touch'] : [null];   // 妻子脫光：每次打開隨機一種，兩種都先算
     for (const md of modes) {
       const d0 = dollOf(s, st, false, md);
-      list.push([d0, 'breathe'], [d0, 'talk']);
+      list.push([d0, 'breathe']);
+      if (stand(d0) && d0._mode !== 'touch') list.push([d0, 'col_d']);   // 2026-11-29：癱坐坐下去、站著脫下一件排前面（3× 算得慢）
+      if (stand(d0) && st < 3 && !md) list.push([d0, animOf(d0, st)]);
+      list.push([d0, 'talk']);
       if (stand(d0)) { const RP = reactPoses(s); for (const r of [...RP.now, ...RP.more]) list.push([d0, r]); }
       if (stand(d0) && !d0._mode) for (const a of ANGS_PLAY) list.push([d0, a]);
       if (d0._mode === 'touch') list.push([d0, 'peak']);
-      if (stand(d0) && d0._mode !== 'touch') for (const c of ['col_d', 'col_q', 'col_s', ...COL_PLAY]) list.push([d0, c]);
+      if (stand(d0) && d0._mode !== 'touch') for (const c of ['col_q', 'col_s', ...COL_PLAY]) list.push([d0, c]);
       if (stand(d0)) for (const f of ['fg_r0', 'fg_w0', 'fg_r1', 'fg_w1', 'fg_r2', 'fg_w2', 'fg_rx', 'fg_wx']) list.push([d0, f]);
     }
     if (st < 3) {
       const du = dollOf(s, st, true, null); list.push([du, animOf(du, st)]);   // 脫下一件的動畫（脫衣對話）
-      const ds = dollOf(s, st, false, null); if (stand(ds)) list.push([ds, animOf(ds, st)]);   // 2026-11-25 站著脫下一件（一般聊天她答應自己脫）
       const d1 = dollOf(s, st + 1, false, null); list.push([d1, 'breathe'], [d1, 'talk']);   // 脫完以後
     }
     list.forEach(([doll, pose], i) => {
@@ -2054,7 +2061,7 @@ onmessage=(e)=>{const j=e.data;try{const r=drawFrame(F,cache,j.doll,j.pose,j.f,j
     animPlay = { kind: steps[0].kind, to: steps[0].to, stand: true, queue: steps.slice(1), t0: 0, wait: performance.now() };
     play();
   }
-  /** test_room_summon.js 在她決定脫一件時叫（from→to）。動畫還沒算好就等一下（最多 25 秒），算不出來就直接換。 */
+  /** test_room_summon.js 在她決定脫一件時叫（from→to）。動畫還沒算好就等一下（最多 60 秒；2026-11-29 3× 算得慢，原 25 秒），算不出來就直接換。 */
   function undress(from, to) {
     if (pinStage == null) { standUndress(from, to); return; }
     if (!cur || from >= 3) { pinStage = to; sync(); return; }
@@ -2073,7 +2080,7 @@ onmessage=(e)=>{const j=e.data;try{const r=drawFrame(F,cache,j.doll,j.pose,j.f,j
       const set = cur.sets[animPlay.kind];
       if (!animPlay.t0) {
         if (full(set, nOf(animPlay.kind))) { animPlay.t0 = t; draw(set[0], animPlay.kind + 0); sync(); }   // 算好了：從立繪切到黑影開始播
-        else if (t - animPlay.wait > 25000) { animDone(animPlay); }   // 等太久（還沒算好）：不播，直接換
+        else if (t - animPlay.wait > 60000) { animDone(animPlay); }   // 等太久（還沒算好）：不播，直接換
       }
       if (animPlay && animPlay.t0) {
         const i = beatFrame(animPlay.kind, t - animPlay.t0);
@@ -2441,8 +2448,10 @@ onmessage=(e)=>{const j=e.data;try{const r=drawFrame(F,cache,j.doll,j.pose,j.f,j
   function colStart() {
     if (!cur || cur.cv !== CV) return;
     const sp = spec(); COL.style = (sp && SPRAY[sp.fgSquirt]) ? sp.fgSquirt : 'once';
+    // 2026-11-29 修：以前先排坐下去、再 ensureSet 坐著被玩弄的六組——ensureSet 會插到最前面，坐下去反而要等那 48 格（3× 時要等快一分鐘才倒下）
+    //   → 先排坐著被玩弄的，最後才把 坐下去 → 癱坐循環 → 再噴 依序拉到最前面（bump 最後一個在最前）
+    for (const c of COL_PLAY) ensureSet(cur, c);
     for (const c of ['col_s', 'col_q', 'col_d']) { ensureSet(cur, c); bump(cur, c); }
-    for (const c of COL_PLAY) ensureSet(cur, c);   // 坐著被玩弄的動作（排在後面算）
     COL.st = 'wait'; COL.t0 = 0; COL.impactAt = 0; COL.until = 0; COL.react = null; COL.finger = null;
     colTell(true);
     play(); colRun();
