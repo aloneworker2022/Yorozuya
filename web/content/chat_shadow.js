@@ -10,7 +10,7 @@
 (function () {
   'use strict';
   const DROOM_URL = new URL('../droom/room_doll_chest.js?v=40', (document.currentScript && document.currentScript.src) || location.href).href;
-  const N = 16, NA_OF = { shirt: 26, bra: 36, panties: 32, peak: 24, r_breast: 8, r_groin: 8, r_waist: 8, ang_akimbo: 20, ang_cross: 13, laugh_bend: 23, laugh_back: 23, fg_r0: 12, fg_r1: 12, fg_r2: 12, fg_w0: 12, fg_w1: 12, fg_w2: 12, fg_rx: 8, fg_wx: 8, col_d: 10, col_s: 12, col_q: 8, col_cb: 8, col_cg: 8, col_yb: 8, col_yg: 8, col_f: 8, col_x: 8 }, FPS = { breathe: 4, talk: 7 };
+  const N = 16, NA_OF = { shirt: 26, outfit: 46, bra: 36, panties: 32, peak: 24, r_breast: 8, r_groin: 8, r_waist: 8, ang_akimbo: 20, ang_cross: 13, laugh_bend: 23, laugh_back: 23, fg_r0: 12, fg_r1: 12, fg_r2: 12, fg_w0: 12, fg_w1: 12, fg_w2: 12, fg_rx: 8, fg_wx: 8, col_d: 10, col_s: 12, col_q: 8, col_cb: 8, col_cg: 8, col_yb: 8, col_yg: 8, col_f: 8, col_x: 8 }, FPS = { breathe: 4, talk: 7 };
   const REACTS = ['r_breast', 'r_groin', 'r_waist'];   // 被摸的反應（2026-11-20 使用者：摸她時她會反抗、遮擋）
   // 2026-11-25 使用者（調戲不帶感）：反應改跟「態度」走（tease_attitude.js）——拒絕＝stranger（推開、遮住、掙扎）、無奈拒絕＝friend（輕推遮住）、
   //   無奈順從＝girlfriend（一手遮、嘆氣）、迎合＝wife（不遮、仰頭一顫）。動作名 r_breast_friend…；沒帶後綴的 r_breast 照人偶的關係帶（testword 用）
@@ -28,6 +28,8 @@
   /** 脫衣動畫的節奏（使用者：太快、要有節奏）：每一格停多久（毫秒）——伸手慢、解扣子頓一拍、抽出來快、丟下去頓一拍。 */
   const BEAT = {
     shirt: (u) => (u < .12 ? 160 : u < .45 ? 130 : u < .62 ? 120 : u < .8 ? 95 : 150) + (Math.abs(u - .57) < .025 ? 380 : 0) + (Math.abs(u - .84) < .02 ? 300 : 0) + (Math.abs(u - .96) < .02 ? 600 : 0),   // 套過頭時卡一下；拿在手上、落地各頓一拍
+    // 2026-11-29 上衣＋褲子／裙子（站著）：前 57% 脫上衣（照 shirt 的節奏），後面解褲頭、拉拉鍊、往下推、掉到腳邊（拉鍊拉完、落地各頓一拍）
+    outfit: (u) => { if (u < .57) return BEAT.shirt(u / .57); const v = (u - .57) / .43; return (v < .3 ? 150 : v < .55 ? 135 : 115) + (Math.abs(v - .45) < .03 ? 320 : 0) + (Math.abs(v - .87) < .03 ? 550 : 0); },
     bra: (u) => (u < .28 ? 175 : u < .42 ? 160 : u < .6 ? 125 : u < .78 ? 70 : u < .86 ? 85 : 140) + (Math.abs(u - .37) < .015 ? 520 : 0) + (Math.abs(u - .8) < .015 ? 300 : 0) + (Math.abs(u - .93) < .015 ? 750 : 0),
     // 妻子摸陰唇時高潮（使用者）：揉快 4 格 → 3 格頭往後仰到底 → 抽搐（抽動 1 格快、停頓不規則，越來越弱）→ 慢慢放鬆
     peak: (u) => { const i = Math.round(u * 23); return i < 4 ? 110 : i < 7 ? 75 : i < 17 ? ((i - 7) % 2 === 0 ? 55 : [140, 200, 120, 180, 220][((i - 7) >> 1) % 5]) : 170; },
@@ -264,6 +266,10 @@
       return { ph, br: b, tilt: 3 * Math.sin(ph), nod: -15 - tn, turn: 0, gest: 0, mode };   // touch：抬頭
     }
     const breath = (q) => { q = ((q % 1) + 1) % 1; return q < .4 ? .5 - .5 * Math.cos(Math.PI * q / .4) : .5 + .5 * Math.cos(Math.PI * (q - .4) / .6); };
+    if (pose === 'outfit') {   // 上衣＋下身：前段脫上衣（u .57 以前）、後段脫褲子（anim.pants 0～1；害羞地轉開臉）
+      const u = f / (n - 1), sm = (x) => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); }, up = Math.max(0, (u - .57) / .43), shy = up > 0 ? sm(up / .2) * (1 - sm((up - .9) / .1)) : 0;
+      return { ph, br: .4 * breath(f / n), tilt: -3 * shy, nod: 8 * shy, turn: -22 * shy, gest: 0, anim: { kind: 'shirt', u: Math.min(1, u / .57), pants: up } };
+    }
     if (pose === 'shirt' || pose === 'bra' || pose === 'panties') {
       // 脫胸罩／內褲：害羞，頭轉向一邊、微微低下（伸手時慢慢轉過去，脫完才慢慢轉回來）
       const u = f / (n - 1), sm = (x) => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); }, shy = pose === 'shirt' ? 0 : sm((u - .04) / .24) * (1 - sm((u - .9) / .1));
@@ -489,6 +495,52 @@
           };
           shirtPlan = { place: placeB, hands: handsB, onArm: u < .6, kPull: sm((u - .6) / .14), sleeveQ: shirtPlan.sleeveQ };
         }
+      }
+    }
+    // 2026-11-29 使用者：褲子要另外脫——先解開褲頭、拉開拉鍊，再往下推、掉到腳邊（不是跟上衣一起直接掉下來）
+    //   anim.pants 0～1：0～.15 手到褲頭（右手扣子、左手扶褲頭）→ .15～.28 解扣子 → .28～.45 右手把拉鍊往下拉、前面開一個 V →
+    //   .45～.55 兩手到兩側胯上 → .55～.78 往下推到膝蓋（布在腳踝那裡堆起來）→ .78～.87 放手、掉到腳邊堆在地上 → 手放回來
+    let pantsPlan = null;
+    if (anim && anim.kind === 'shirt' && anim.pants != null) {
+      const B = sh.prims.filter(p => p.garm === 'bot' && p.cloth);
+      if (B.length) {
+        const uP = anim.pants, Wq = (p) => [p.bc[0] + p.off[0], p.bc[1] + p.off[1], p.bc[2] + p.off[2]], BQ = B.map(Wq);
+        const topBZ = Math.max(...BQ.map(q => q[2])), fr = BQ.filter(q => Math.abs(q[0]) < 2.5 && q[2] > topBZ - 2.5);
+        const yF = fr.length ? Math.max(...fr.map(q => q[1])) : 6, hw = Math.max(4, ...BQ.filter(q => q[2] > topBZ - 3).map(q => Math.abs(q[0])));
+        let floor = 1e9, loZ = 1e9; for (const p of sh.prims) if (!p.cloth && p.mat === 0) floor = Math.min(floor, p.bc[2] + p.off[2] - p.br); for (const q of BQ) loZ = Math.min(loZ, q[2]);
+        floor = Math.max(.4, floor);
+        const kneeZ = Math.max(floor + 6, (P.knee || C * .6) + (C - P.C));
+        const L3 = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+        const btn = [.4, yF + 1.3, topBZ - .9], hold = [-2.2, yF + 1.1, topBZ - .7], zipBot = [.3, yF + .6, C + 2];
+        const hip = (sd) => [sd * (hw + .6), yF - 1.2, topBZ - 1.5], knee = (sd) => [sd * (hw * .75 + .8), yF + .5, kneeZ + 1];
+        const kZip = sm((uP - .28) / .17), kOpen = sm((uP - .32) / .23), kDown = sm((uP - .55) / .23), kFall = sm((uP - .78) / .09);
+        const hands = {};
+        if (uP > 0) for (const [part, sd] of [['armL', -1], ['armR', 1]]) {
+          const Ap = armPts(part); if (!Ap) continue;
+          const w0 = Ap.w0, first = sd < 0 ? hold : btn;
+          let h;
+          if (uP < .15) h = L3(w0, first, sm(uP / .15));
+          else if (uP < .28) h = sd < 0 ? hold : [btn[0] + .4 * Math.sin(uP * 120), btn[1], btn[2] + .3 * Math.sin(uP * 90)];   // 解扣子
+          else if (uP < .45) h = sd < 0 ? hold : L3(btn, zipBot, kZip);                                                        // 拉拉鍊
+          else if (uP < .55) h = L3(sd < 0 ? hold : zipBot, hip(sd), sm((uP - .45) / .1));
+          else if (uP < .78) h = L3(hip(sd), knee(sd), kDown);                                                                   // 往下推
+          else h = L3(knee(sd), w0, sm((uP - .8) / .2));
+          hands[part] = h;
+        }
+        const zipZ = topBZ + (C + 2 - topBZ) * kZip;
+        pantsPlan = { hands, place: (q) => {
+          let [x, y, z] = q;
+          // 拉鍊打開：前面正中間、拉鍊拉到的地方以上往兩邊分開（越上面開越多）
+          if (kOpen && Math.abs(x) < 3 && y > yF - 3.5 && z > zipZ - .5) { const f = (1 - Math.abs(x) / 3) * Math.min(1, (z - zipZ + .5) / 3); x += (Math.sign(x) || 1) * 1.7 * kOpen * f; y += .3 * kOpen * f; }
+          // 往下推：整件往下，碰到腳踝那裡堆起來（越堆越扁、往外鼓）；放手以後掉到地上
+          const D = (topBZ - kneeZ) * kDown;
+          let z2 = z - D;
+          const pileZ = floor + .5 + (z - loZ) * .05;   // 掉到地上：壓扁成一圈（不要像穿著靴子）
+          if (z2 < pileZ + (z - loZ) * .25) z2 = Math.max(pileZ, z2 * .3 + (pileZ + (z - loZ) * .25) * .7);
+          z2 = z2 + (pileZ - z2) * kFall;
+          const bunch = Math.max(0, 1 - (z2 - floor) / 10) * Math.max(kDown, kFall);
+          return [x * (1 + .25 * bunch + .35 * kFall), y + .8 * bunch + 1.2 * kFall, z2];
+        } };
       }
     }
     // 脫胸罩／脫內褲（使用者給的步驟）：garPlan＝{hands: {armL, armR}（手腕要到哪；沒給＝不動）, place(q)（那件衣服的一片布在哪）}
@@ -813,6 +865,10 @@
         if (T) { const X = ikArm(part, T, pole); if (X) armX[part] = X; }
         continue;
       }
+      if (pantsPlan && pantsPlan.hands[part]) {   // 脫褲子：手腕照步驟走（IK）
+        const sd = part === 'armL' ? -1 : 1, X = ikArm(part, pantsPlan.hands[part], [sd, .3, -.6]); if (X) armX[part] = X;
+        continue;
+      }
       if (shirtPlan) {   // 脫 T 恤：手腕跟著下襬走（IK）；u＞.8 手放回來
         const u = anim.u, sd = part === 'armL' ? -1 : 1, T = shirtPlan.hands[part];
         if (T) { const X = ikArm(part, T, [sd, .35, -.55]); if (X) armX[part] = X; }
@@ -890,7 +946,8 @@
     for (const p of sh.prims) {
       let a;
       const q = [p.bc[0] + p.off[0], p.bc[1] + p.off[1], p.bc[2] + p.off[2]];
-      if (anim && anim.kind === 'shirt' && p.garm === 'bot') {   // 脫外衣時的下身：裙子／褲子往下滑到腳邊、堆在地上（2026-11-29：以前滑一點就不見）
+      if (pantsPlan && p.garm === 'bot') { const n = pantsPlan.place(q); a = [n[0] - q[0], n[1] - q[1], n[2] - q[2], null]; }   // 褲子另外脫
+      else if (anim && anim.kind === 'shirt' && p.garm === 'bot') {   // 脫外衣時的下身：裙子／褲子往下滑到腳邊、堆在地上（2026-11-29：以前滑一點就不見）
         const k = sm((anim.u - .55) / .3), lo = botLo(), tz = Math.max(.4, lo.floor) + .5 + (q[2] - lo.z) * .12;
         a = [q[0] * .25 * k, 2.5 * k, (tz - q[2]) * k, null];
       } else if (shirtPlan && p.cloth && !p.under && !p.shoe) {   // 脫 T 恤：布照翻折算新位置；袖子先跟上臂，最後拉過頭時收進手裡
@@ -2122,6 +2179,7 @@ onmessage=(e)=>{const j=e.data;try{const r=drawFrame(F,cache,j.doll,j.pose,j.f,j
     const w = doll.wear;
     if (w && w.top === 'bikini') return 'bra';
     if (w && w.bottom === 'bikini') return 'panties';
+    if (st === 0 && w && w.bottom && !w.dress && doll._body !== 'mermaid') return 'outfit';   // 2026-11-29 使用者：褲子／裙子另外脫（解開、拉拉鍊、再掉下來）——站著才這樣
     return ANIMS[st];
   }
   function animDone(a) {
@@ -2141,7 +2199,7 @@ onmessage=(e)=>{const j=e.data;try{const r=drawFrame(F,cache,j.doll,j.pose,j.f,j
     if (!cur || from >= 3 || to <= from || cur.cv !== CV || COL.st !== 'none' || FG.st !== 'idle') { standPin = null; sync(); return; }
     const steps = [];
     if (cur.bikini && from === 0) { steps.push({ kind: 'bra', to: 2 }); if (to >= 3) steps.push({ kind: 'panties', to: 3 }); }
-    else for (let k = from; k < to; k++) steps.push({ kind: ANIMS[k], to: k + 1 });
+    else { let d0 = null; try { d0 = JSON.parse(cur.key); } catch { d0 = null; } for (let k = from; k < to; k++) steps.push({ kind: k === from && d0 ? animOf(d0, k) : ANIMS[k], to: k + 1 }); }
     standPin = from;
     sync();
     if (!cur) return;
