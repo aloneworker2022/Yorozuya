@@ -237,7 +237,7 @@ import {
   pickTrigger as pickTalkTrigger, triggerWeights as talkTriggerWeights, openerAsk as talkOpenerAsk, fallbackOpener as talkFallbackOpener,
   noteOpened as talkNoteOpened, noteReplied as talkNoteReplied, noteClosed as talkNoteClosed, noteIgnored as talkNoteIgnored, waitExpired as talkWaitExpired,
   talkLabel, TALK_KNOBS, noteWant as talkNoteWant,
-} from "./proactive_talk.js?v=2";
+} from "./proactive_talk.js?v=3";
 import { ensureMind, rememberExperience, rememberHomeReturn, lifeMemoryPromptLines, affairDisclosure } from "./life_memory.js?v=8";
 import { friendRows, applyLifeTraces, recentAffair, FRIEND_STAGES, FRIEND_STAGE_ZH } from "./life_friends.js?v=2";
 import {
@@ -1142,7 +1142,7 @@ function talkDetail(trigger, ctx) {
   return d;
 }
 /** 叫她走過來（force：除錯，不看閘門）。 */
-function startProactiveTalk(trigger = "", { force = false } = {}) {
+function startProactiveTalk(trigger = "", { force = false, detail = null } = {}) {
   if (!girl || !girlInRoom()) return false;
   const st = talkState();
   if (!force) {
@@ -1151,7 +1151,7 @@ function startProactiveTalk(trigger = "", { force = false } = {}) {
   }
   const ctx = talkContext();
   const trig = TALK_TRIGGERS.includes(trigger) ? trigger : pickTalkTrigger(ctx);
-  st.pending = { trigger: trig, at: Date.now(), detail: talkDetail(trig, ctx) };
+  st.pending = { trigger: trig, at: Date.now(), detail: detail || talkDetail(trig, ctx) };
   st.lastTrigger = trig;
   if (trig === "memory" && ctx.memory) st.usedMemoryId = ctx.memory.id;
   if (trig === "line" && ctx.lineEvent) st.usedLineT = ctx.lineEvent.t;
@@ -1175,9 +1175,12 @@ function proactiveTalkTick() {
   if (st.pending) {
     if (talkWaitExpired(st, now) && !busy.sheetOpen) {
       const trig = st.pending.trigger;
+      const det = st.pending.detail || {};
       st.pending = null;
       st.leftMs = TALK_KNOBS.CHAT_COOLDOWN_MS;
-      const m = talkNoteIgnored(st, stage, now);
+      // 習慣提醒／建議等不到你：不算被晾（提醒已經寫進筆記；提醒的話用小字講一聲）
+      const m = trig === "remind" || trig === "suggest" ? null : talkNoteIgnored(st, stage, now);
+      if (trig === "remind") habitTip(talkFallbackOpener("remind", stage, Math.random, det));
       if (m) { noteMood(girl, { ...m, now }); pushDebug(`主動聊天：等你很久都沒理（${TALK_TRIGGER_ZH[trig]}）→ 委屈 ${m.level}`); }
       else pushDebug("主動聊天：等你很久都沒理，她走開了");
       if (window.RoomActor?.activity?.()?.id === "approach_talk") window.RoomActor?.replan?.();
@@ -1187,6 +1190,7 @@ function proactiveTalkTick() {
     return;
   }
   if (!busy.notInRoom && !busy.hidden) tickTalk(st, dt);
+  if (habitTalkTick(st, busy)) { renderTalkDebug(); return; }
   startProactiveTalk();
   renderTalkDebug();
 }
@@ -1211,6 +1215,7 @@ function takeProactiveOpen() {
   if (!st?.pending) return null;
   const p = talkNoteOpened(st);
   talkOpenNow = p ? { trigger: p.trigger, detail: p.detail || {} } : null;
+  if (p && (p.trigger === "remind" || p.trigger === "suggest")) talkNoteReplied(st);   // 提醒完你去做事、直接關掉：不算晾她
   return talkOpenNow;
 }
 function proactiveOpenerAsk(who, open) {
@@ -1222,6 +1227,157 @@ function proactiveTalkClosed() {
   const m = talkNoteClosed(st, girl.stage || "stranger", girl.stats?.proactivity);
   if (m) { noteMood(girl, { ...m, now: Date.now() }); pushDebug(`主動聊天：她來找你、你一句都沒回就關掉 → 委屈 ${m.level}`); }
   talkOpenNow = null;
+}
+// ---------------------------------------------------------------- 習慣系統（habits.js 在主程式，2026-11-29 PLAN §4.10）
+/**
+ * 妻子以上、她在家醒著、沒在氣你、沒在聊天：習慣到期 → 走過來提醒（主動聊天 remind，不等主動聊天的間隔、仍守 20 分冷卻），
+ * 同時在今天的筆記加一筆 • 待辦。提醒後 60 分沒打勾再唸一次，再 60 分還沒做小生氣（同一個習慣一天一次）。
+ * 一週最多一次照你的狀況建議新習慣（主動聊天 suggest → 「好啊／不用」）。打勾時她在家：稱讚＋感情 +1（一天每個習慣一次）。
+ */
+let habitDialog = null;   // { phase: "opening" | "choose" | "busy", sug }
+function habitApi() { return window.YorozuyaHabits || null; }
+function habitTip(line) {
+  if (!girl || !line) return;
+  try { window.RoomActor?.tip?.(`${girl.name}：「${scrubHusband(line, girl.stage || "stranger", girl.playerPet || "")}」`, 4200); } catch { /* */ }
+}
+/** proactiveTalkTick 裡呼叫（沒有 pending 時）。回 true＝這一輪叫她走過來了。 */
+function habitTalkTick(st, busy) {
+  const H = habitApi();
+  if (!H || !girl || !isWifeStage(girl.stage)) return false;
+  const stage = girl.stage || "wife";
+  const now = Date.now();
+  // 唸兩次都不做：小生氣（她在家才氣得到你）
+  if (!busy.notInRoom) {
+    for (const o of H.overdue(stage) || []) {
+      noteMood(girl, { type: "angry", level: o.level, cause: o.cause, now });
+      pushDebug(`習慣：${o.name}唸了兩次都沒做 → 小生氣 ${o.level}`);
+      persistRoom();
+      renderDebug();
+    }
+  }
+  if (girlAngryNow(girl)) return false;
+  // 習慣提醒不等主動聊天的間隔（leftMs），其餘閘門照舊（含 20 分冷卻）
+  const g = talkGate({ stage, busy, beg: talkBegFlags(), state: { ...st, leftMs: 0 } });
+  if (!g.ok) return false;
+  const d = H.due();
+  if (d) return habitRemindStart(d);
+  // 建議新習慣：只在主動聊天本來就要來的時候（leftMs 到了）
+  if ((st.leftMs || 0) > 0) return false;
+  const sug = H.suggest();
+  return sug ? habitSuggestStart(sug) : false;
+}
+function habitRemindStart(d) {
+  const H = habitApi();
+  if (!H || !d) return false;
+  const detail = { habitId: d.id, habitName: d.name, nag: d.nag, count: d.count, goal: d.goal, streak: d.streak };
+  if (!startProactiveTalk("remind", { force: true, detail })) return false;
+  H.remind(d.id, d.nag);   // 她真的走過來了才算提醒（筆記加一筆）
+  pushDebug(`習慣：${d.nag ? "再唸一次" : "提醒"}「${d.name}」（今天 ${d.count}／${d.goal}）`);
+  return true;
+}
+function habitSuggestStart(sug) {
+  const H = habitApi();
+  if (!H || !sug) return false;
+  if (!startProactiveTalk("suggest", { force: true, detail: { habitName: sug.name, why: sug.why, from: sug.from, to: sug.to, goal: sug.goal, sug } })) return false;
+  H.noteSuggested();
+  pushDebug(`習慣：她想建議「${sug.name}」（${sug.why}）`);
+  return true;
+}
+function habitDialogActive() { return !!habitDialog && sheetOpen(); }
+async function openHabitDialog(open) {
+  const who = girl;
+  if (!who || !habitDialog) return;
+  if (talkFor !== who.id) { talkFor = who.id; lines = []; who.chatLines = []; who.sessionEnded = false; }
+  habitDialog.phase = "opening";
+  talkBusy = true;
+  setTalkEnabled(false);
+  $("portrait-sheet")?.classList.add("beg-chat");
+  refreshTalkActs();
+  $("portrait-name").textContent = who.name;
+  $("portrait-meta").textContent = "";
+  setTyping(true);
+  let line = "";
+  try {
+    const reply = await withTimeout(askGirl(proactiveOpenerAsk(who, open)), 12000, "");
+    line = scrubHusband(cleanLine(reply), who.stage || "stranger", who.playerPet || "").slice(0, 90);
+  } catch (err) { console.warn("[habit suggest]", err?.message || err); }
+  if (!line) line = talkFallbackOpener("suggest", who.stage || "stranger", Math.random, open.detail);
+  if (girl !== who || !habitDialog) return;
+  lines.push({ role: "user", content: herView("（她自己走到你面前，好像有事想跟你商量。）") });
+  lines.push({ role: "assistant", content: line });
+  rememberChat();
+  persistRoom();
+  setTyping(false);
+  await typeLine(who.name, line);
+  if (girl !== who || !habitDialog) return;
+  habitDialog.phase = "choose";
+  talkBusy = false;
+  refreshTalkActs();
+}
+function renderHabitBar() {
+  const row = $("talk-acts");
+  if (!row || !habitDialog) return;
+  row.hidden = !sheetOpen() || !girl;
+  row.classList.add("undress-bar", "beg-bar");
+  for (const btn of [...row.querySelectorAll("button")]) btn.remove();
+  const choose = habitDialog.phase === "choose";
+  const add = (id, label, fn) => {
+    const btn = document.createElement("button");
+    btn.type = "button"; btn.dataset.undress = id; btn.dataset.habit = id; btn.textContent = label; btn.disabled = !choose;
+    btn.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); if (!btn.disabled) void habitAnswer(id === "yes"); });
+    row.append(btn);
+  };
+  add("yes", "好啊", true);
+  add("no", "不用", false);
+}
+const HABIT_YES_LINES = ["嘿嘿，那說好囉，我會每天提醒你的～", "好～我幫你記下來了，要乖乖做喔。", "真的嗎？那我會盯著你的喔。"];
+const HABIT_NO_LINES = ["……好吧，那你自己要注意喔。", "嗯，不勉強你啦。", "哼，好嘛，那我就不管你了……騙你的。"];
+async function habitAnswer(yes) {
+  const who = girl;
+  if (!who || !habitDialog || habitDialog.phase !== "choose") return;
+  const sug = habitDialog.sug;
+  habitDialog.phase = "busy";
+  refreshTalkActs();
+  const H = habitApi();
+  if (yes) H?.accept?.(sug); else H?.decline?.(sug);
+  pushDebug(`習慣：建議「${sug?.name}」→ ${yes ? "好啊（加進清單）" : "不用"}`);
+  lines.push({ role: "user", content: herView(yes ? `（你答應她：好啊，每天${sug?.name || ""}。）` : "（你說不用了。）") });
+  const pool = yes ? HABIT_YES_LINES : HABIT_NO_LINES;
+  const line = pool[Math.floor(Math.random() * pool.length)];
+  lines.push({ role: "assistant", content: line });
+  rememberChat();
+  persistRoom();
+  endHabitDialog();
+  await typeLine(who.name, line);
+  if (girl === who && sheetOpen()) { setTalkEnabled(true); refreshTalkActs(); }
+}
+function endHabitDialog() {
+  habitDialog = null;
+  $("portrait-sheet")?.classList.remove("beg-chat");
+  $("talk-acts")?.classList.remove("undress-bar", "beg-bar");
+}
+const HABIT_PRAISE = {
+  streak: ["好棒～{h}連續 {n} 天了！", "{h}連續 {n} 天耶，我老公最棒了～"],
+  reached: ["今天的{h}達標了，乖～", "做到了耶，{h}今天完成！"],
+  step: ["很好喔，{h}（{c}／{g}）！", "嗯嗯，有乖乖{h}～"],
+};
+/** 主程式打勾了習慣待辦（app.js habitOnComplete）：她在家就稱讚、感情 +1（每個習慣一天一次）。 */
+function habitPraise(d) {
+  if (!girl || !d?.praise || !girlInRoom() || !isWifeStage(girl.stage)) return;
+  const kind = d.reached && d.streak > 1 ? "streak" : d.reached ? "reached" : "step";
+  const pool = HABIT_PRAISE[kind];
+  let line = pool[Math.floor(Math.random() * pool.length)].replace(/\{h\}/g, d.name).replace(/\{n\}/g, d.streak).replace(/\{c\}/g, d.count).replace(/\{g\}/g, d.goal);
+  if (!line.includes("老公") && Math.random() < .5) line = `老公，${line}`;
+  bumpAffection(1, `習慣：${d.name}做到了，她稱讚你`);
+  persistRoom();
+  if (sheetOpen() && !talkBusy && talkFor === girl.id) {
+    lines.push({ role: "assistant", content: line });
+    rememberChat();
+    void typeLine(girl.name, line);
+  } else habitTip(line);
+}
+if (typeof window !== "undefined") {
+  window.addEventListener("habit-done", (e) => { try { habitPraise(e.detail); } catch (err) { console.warn("[habit praise]", err?.message || err); } });
 }
 function renderTalkDebug() {
   const el = $("dbg-talk");
@@ -9778,7 +9934,7 @@ async function openTalk() {
         $("portrait-name").textContent = girl.name;
         $("portrait-meta").textContent = partial;
       } : null);
-      const proFb = proOpen ? talkFallbackOpener(proOpen.trigger, girl.stage || "stranger") : deskAskFb;
+      const proFb = proOpen ? talkFallbackOpener(proOpen.trigger, girl.stage || "stranger", Math.random, proOpen.detail) : deskAskFb;
       const proReply = proOpen && reply ? scrubHusband(cleanLine(reply), girl.stage || "stranger", girl.playerPet || "") : reply;
       line = presentOccupied(girl, proReply || proFb || moodFallbackLine(girl, undressShyFallback(undressStage(girl), girl.stage, "……嗯？")), "", openerOcc) || proFb || "……嗯？";
     }
@@ -10789,7 +10945,7 @@ function nextLockedAct() {
 }
 /** 現在能不能請：一般聊天、能調戲；做愛還要有精液；脫衣要還沒脫光。 */
 function requestAllowedNow(req) {
-  if (!girl || sceneOpen() || undressChatActive() || sexChatActive() || begDialogActive() || escortDialogActive()) return false;
+  if (!girl || sceneOpen() || undressChatActive() || sexChatActive() || begDialogActive() || escortDialogActive() || habitDialogActive()) return false;
   player = ensurePlayer(player);
   if (!canTease(player)) return false;
   if (req.kind === "undress" && undressStage(girl) >= 3) return false;
@@ -10933,7 +11089,7 @@ const TOUCH_ACTS = new Set(Object.values(TOUCH_ZONES).flat());
 function touchZone(zone) {
   const ids = TOUCH_ZONES[zone];
   if (!ids || !girl || !sheetOpen() || talkBusy || sceneOpen()) return false;
-  if (undressChatActive() || sexChatActive() || begDialogActive() || escortDialogActive()) return false;
+  if (undressChatActive() || sexChatActive() || begDialogActive() || escortDialogActive() || habitDialogActive()) return false;
   player = ensurePlayer(player);
   const ok = availableActs(girl, { canTease: canTease(player) }).map((a) => a.id).filter((id) => ids.includes(id));
   if (!ok.length) return false;
@@ -10949,7 +11105,7 @@ const FINGER_HOLD_ACTS = new Set(["finger_in", "vagina_finger", "cervix_rub"]);
 /** 現在可不可以做這個動作（已解鎖、不忙、一般聊天）。actId 沒給＝能不能把手伸進去（看「插入手指」解鎖沒）。 */
 function fingerCan(actId = "finger_in") {
   if (!girl || !sheetOpen() || talkBusy || sceneOpen()) return false;
-  if (undressChatActive() || sexChatActive() || begDialogActive() || escortDialogActive()) return false;
+  if (undressChatActive() || sexChatActive() || begDialogActive() || escortDialogActive() || habitDialogActive()) return false;
   player = ensurePlayer(player);
   if (actId === "pull_out") return true;
   return availableActs(girl, { canTease: canTease(player) }).some((a) => a.id === actId);
@@ -11340,6 +11496,11 @@ function refreshTalkActs() {
     renderEscortBar();
     return;
   }
+  // 她建議新習慣：只有「好啊／不用」
+  if (habitDialogActive()) {
+    renderHabitBar();
+    return;
+  }
   row.classList.remove("beg-bar");
   // 專屬場面開啟時隱藏互動列（overlay 蓋住；關閉後再顯示）
   row.hidden = !sheetOpen() || !girl || sceneOpen();
@@ -11714,6 +11875,9 @@ function showSheet() {
   // 2026-11-25 使用者：妻子主動要求做愛（主動聊天的「想做愛」）→ 跟她來求一樣的對話框（做愛／拒絕），口氣是邀不是求
   const wantNow = !!(wasHidden && girl && !begNow && !begDialog && talkOpenNow?.trigger === "want");
   if (wantNow) talkOpenNow = null;
+  // 習慣系統：她來建議新習慣 → 「好啊／不用」對話框
+  const sugOpen = wasHidden && girl && !begNow && !begDialog && talkOpenNow?.trigger === "suggest" && talkOpenNow.detail?.sug ? talkOpenNow : null;
+  if (sugOpen) talkOpenNow = null;
   if (wasHidden && girl) activityChatOpen();
   if (!girl) {
     typeJob += 1;
@@ -11735,6 +11899,11 @@ function showSheet() {
   if (escortDialog && wasHidden) {
     if (talkFor !== girl.id) { talkFor = girl.id; lines = []; }
     void openEscortDialog();
+    return;
+  }
+  if (sugOpen) {
+    habitDialog = { phase: "opening", sug: sugOpen.detail.sug };
+    void openHabitDialog(sugOpen);
     return;
   }
   if (begNow || wantNow) {
@@ -12257,6 +12426,7 @@ function hideSheet() {
   if (escortDialog && girl) { const who = girl; escortDialog.phase = "done"; setTimeout(() => { if (girl === who && girlInRoom()) escortLeave(who); }, 0); }
   // 求的對話框：關掉＝不理她（求的窗口照 hungerChatClose 收）
   if (begDialog) endBegDialog();
+  if (habitDialog) endHabitDialog();   // 建議沒回答就關掉：當沒聽到（一週後再說）
   if (!$("portrait-sheet")?.hidden) proactiveTalkClosed();
   // 先收 stub 場面，避免 overlay 懸在已關閉的對話上
   if (sceneOpen() || activeRoomScene) closeRoomScene();
@@ -13817,6 +13987,20 @@ window.RoomCompanion = {
     ask: (trigger = "bored") => (girl ? proactiveOpenerAsk(girl, { trigger, detail: talkDetail(trigger, talkContext()) }) : ""),
     weights: () => (girl ? talkTriggerWeights(talkContext()) : null),
     label: () => (girl ? talkLabel(talkState(), girl.stage || "stranger") : ""),
+  },
+  /** 習慣系統除錯：due＝現在該提醒什麼；remind()＝馬上叫她來提醒（不看閘門）；suggest()＝馬上來建議（不看一週一次）；tick()。 */
+  habits: {
+    due: () => habitApi()?.due?.() || null,
+    remind: () => { if (!girl) return false; talkState().pending = null; return habitRemindStart(habitApi()?.due?.()); },
+    suggest: () => {
+      const hs = habitApi()?.state?.();
+      if (!girl || !hs) return false;
+      hs.suggestAt = 0;
+      talkState().pending = null;
+      return habitSuggestStart(habitApi().suggest());
+    },
+    tick: () => proactiveTalkTick(),
+    dialog: () => (habitDialog ? { phase: habitDialog.phase, sug: habitDialog.sug } : null),
   },
   /** 頂點求歡（app.js 的番茄鐘等用）：peaking＝現在是不是；intercept＝攔下（回 true＝不要繼續）。 */
   peakBeg: {

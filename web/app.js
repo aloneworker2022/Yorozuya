@@ -5,6 +5,7 @@
 import { savedOccupant, blocksSummon, roomFullText } from "./content/room_occupancy.js?v=2"; // 一間房一次一位
 import { syncShopKeeper, setShopKeeperActive } from "./content/shop_keeper.js?v=2";
 import { canStartSex, sexBlockReason } from "./content/sex_thrust.js?v=8"; // 精液 0 以下不能做愛
+import * as Habits from "./content/habits.js?v=2"; // 習慣系統（妻子提醒喝水、運動…，PLAN §4.10）
 
 import { buildSystemPrompt, buildWatchPrompt, buildSacrificePrompt, buildOfferingPrompt, buildQuipPrompt, buildBubblePrompt, buildDiaryCommentPrompt, buildNoticePrompt, buildCardPlayPrompt, buildCardVisualPosePrompt, parseCardVisualPose, formatCardReactDisplay, buildMatingPrompt, buildSacScenePrompt, buildSacReactPrompt } from "./content/persona_builder.js";
 import { loadPools, generateGirl, WARDROBE_UNLOCK, EROTIC_UNLOCK, SLEEP_UNLOCK, POOLS, fixBreastShapeText } from "./content/girl_gen.js";
@@ -68,7 +69,7 @@ import { STAGE_ZH, familyStageLine, basePersonalityOf, familyOf, addressRule, sc
 import { replyCap, clipReply, secretLeak, warmTarget, planTurn, ACT_ASK, applyMsgEffects, mergeFeed, getAffinity, affinityWord, FLIRT_RE, freshReplyLines } from "./content/line_social.js?v=2";
 import { peekHunger } from "./content/hunger.js?v=3";
 import { BASE_OUTFIT, ownsOutfit, hasOwnedList } from "./content/outfit_pick.js?v=3";
-import * as Bujo from "./content/home_bujo.js?v=5";
+import * as Bujo from "./content/home_bujo.js?v=6";
 import { THEMES as COLOR_THEMES, themeOf, themeVars, applyColorTheme, DEFAULT_THEME } from "./content/themes.js?v=1"; // 配色 20 套（2026-11-27） // 主畫面：子彈筆記＋箱庭（2026-11-27）
 loadPools();   // 人物生成池(persona_pools.json;載入失敗時召喚退回舊制簡易骰)
 
@@ -278,6 +279,117 @@ window.YorozuyaQuests = {
     return true;
   },
 };
+
+// 習慣系統（content/habits.js，2026-11-29 PLAN §4.10）：state.habits 存在主存檔；房間（妻子以上）經這裡提醒、唸、生氣、建議。
+function habitsState() { return state && !bootFailed ? Habits.ensureHabits(state) : null; }
+function habitClock(now = Date.now()) { const d = new Date(now); return { now, day: dayNum(now), hour: d.getHours() + d.getMinutes() / 60 }; }
+function habitJournalDone() {
+  const e = (state.notebook || []).find(x => x && x.day === dayNum());
+  return !!e && notebookQualifies(notebookText(e));
+}
+/** 昨天以前沒打勾的習慣待辦：那天的提醒過期了，直接拿掉（不扣錢、不算延）。 */
+function habitSweep() {
+  const t = dayNum();
+  const n = state.quests.length;
+  state.quests = state.quests.filter(q => !(q.habit && (q.day ?? t) < t));
+  if (state.quests.length !== n) { dirty = true; try { renderAll(); } catch { /* */ } }
+}
+function habitOpenTask(id) { const t = dayNum(); return state.quests.find(q => q.habit === id && (q.day ?? t) <= t) || null; }
+/** 今天的筆記加一筆 • 待辦（同一個習慣今天已有沒做完的就不加）。 */
+function habitAddTask(h) {
+  if (habitOpenTask(h.id)) return false;
+  const now = Date.now();
+  state.quests.push({ id: "hq" + uid(), text: Habits.taskText(h), lv: 1, day: dayNum(), at: now, touched: now, habit: h.id });
+  return true;
+}
+/** complete() 打勾的是習慣待辦：記一次、連續天數金、她在家就稱讚＋感情（房間聽 habit-done）。 */
+function habitOnComplete(q) {
+  const hs = habitsState();
+  if (!hs || !q?.habit) return;
+  const { now, day } = habitClock();
+  const r = Habits.noteDone(hs, q.habit, { now, day });
+  if (!r) return;
+  const h = hs.list.find(x => x.id === q.habit);
+  if (r.bonus) {
+    state.gold += r.bonus;
+    log(`習慣「${h.name}」連續 ${r.streak} 天 +${r.bonus} 金`);
+    toast(r.streak > 1 ? `${h.name}連續 ${r.streak} 天！+${r.bonus} 金` : `今天的${h.name}做到了！+${r.bonus} 金`, "good");
+  }
+  const present = !!window.RoomActor?.isPresent?.();
+  const praise = present && Habits.takePraise(hs, q.habit, day);
+  try { window.dispatchEvent(new CustomEvent("habit-done", { detail: { id: h.id, name: h.name, count: r.count, goal: r.goal, reached: r.reached, streak: r.streak, praise } })); } catch { /* */ }
+}
+/** 日誌寫滿：「寫日誌 #習慣」那筆自動打勾。 */
+function habitJournalWritten() {
+  const q = habitOpenTask("journal");
+  if (q) complete(q.id);
+  else {
+    // 沒被提醒也自己寫了：照樣算今天做到（不給待辦金）
+    const hs = habitsState();
+    const h = hs?.list.find(x => x.id === "journal" && x.on);
+    if (h) { const { day } = habitClock(); const L = Habits.logOf(hs, "journal", day); if (L.count < h.goal) habitOnComplete({ habit: "journal" }); }
+  }
+}
+window.YorozuyaHabits = {
+  state: () => habitsState(),
+  /** 除錯：今天還沒打勾的習慣待辦。 */
+  tasks: () => (state && !bootFailed ? state.quests.filter(q => q.habit).map(q => ({ id: q.id, habit: q.habit, text: q.text, day: q.day })) : []),
+  /** 現在該提醒哪個：{id, name, nag, count, goal, streak, hint} 或 null。 */
+  due() {
+    const hs = habitsState();
+    if (!hs) return null;
+    habitSweep();
+    const c = habitClock();
+    const d = Habits.dueHabit(hs, { ...c, journalDone: habitJournalDone() });
+    if (!d) return null;
+    return { id: d.habit.id, name: d.habit.name, nag: d.nag, count: d.log.count, goal: d.habit.goal, streak: Habits.streakOf(hs, d.habit.id, c.day) };
+  },
+  /** 她提醒了：記下＋今天的筆記加一筆待辦（同一個習慣已有就不加）。 */
+  remind(id, nag = 0) {
+    const hs = habitsState();
+    const h = hs?.list.find(x => x.id === id);
+    if (!h) return false;
+    const c = habitClock();
+    Habits.markReminded(hs, id, { ...c, nag });
+    const added = habitAddTask(h);
+    dirty = true; scheduleSave();
+    if (added) { try { renderAll(); } catch { /* */ } }
+    return true;
+  },
+  /** 唸了兩次都不做的：[{id, name, level, cause}]（房間拿去 noteMood 生氣）。 */
+  overdue(stage = "wife") {
+    const hs = habitsState();
+    if (!hs) return [];
+    const out = Habits.overdue(hs, { ...habitClock(), stage });
+    if (out.length) { dirty = true; scheduleSave(); }
+    return out.map(o => ({ id: o.habit.id, name: o.habit.name, level: o.level, cause: o.cause }));
+  },
+  /** 她想建議的新習慣（一週最多一次）或 null。 */
+  suggest() {
+    const hs = habitsState();
+    if (!hs) return null;
+    const { now, day } = habitClock();
+    const days = writtenNotebookDays();
+    let wrote = false;
+    for (let d = day - 2; d >= day - 7; d--) if (days.has(d)) wrote = true;
+    return Habits.suggestHabit(hs, { now, day, journalStreakBroke: wrote && !days.has(day - 1) && !days.has(day) });
+  },
+  noteSuggested() { const hs = habitsState(); if (hs) { Habits.noteSuggested(hs); dirty = true; scheduleSave(); } },
+  accept(sug) {
+    const hs = habitsState();
+    const h = hs && Habits.acceptSuggestion(hs, sug);
+    if (h) { dirty = true; scheduleSave(); toast(`加了新習慣：${h.name}（${h.from}～${h.to} 點，一天 ${h.goal} 次）`, "good"); try { renderHabitsSettings(); } catch { /* */ } }
+    return h;
+  },
+  decline(sug) { const hs = habitsState(); if (hs) { Habits.declineSuggestion(hs, sug); dirty = true; scheduleSave(); } },
+};
+// 熬夜（凌晨 1～5 點還開著）：給她建議「早睡」看的
+setInterval(() => {
+  try {
+    const hs = habitsState();
+    if (hs && document.visibilityState === "visible") { const c = habitClock(); if (Habits.noteLate(hs, c.day, c.hour)) { dirty = true; scheduleSave(); } }
+  } catch { /* */ }
+}, 10 * 60e3);
 
 // 主畫面子彈筆記（content/home_bujo.js，2026-11-27）要用的：存檔、金幣、任務、番茄鐘、她的狀態、日誌。
 const BujoApi = {
@@ -2326,6 +2438,7 @@ function complete(id) {
   closeDiscover(id);
   state.quests = state.quests.filter(x => x.id !== id);
   bujoLogDone(q);
+  if (q.habit) habitOnComplete(q);
   log(`完成「${qText}」 +${g} 金`);
   toast(g ? `完成!+${g} 金${happy ? "（她在旁邊心情好 +1）" : ""}` : "完成（這筆領過了）", "good");
   errandReward(id);   // 有人盯著這件的話,她要的東西做到了
@@ -13142,6 +13255,7 @@ function maybeGrantNotebookStreak() {
   if (!state) return 0;
   const e = (state.notebook || []).find(x => x.day === dayNum());
   if (!e || !notebookQualifies(notebookText(e))) return 0;
+  try { habitJournalWritten(); } catch (err) { console.warn("[habit journal]", err); }
   const today = dayNum();
   state.notebookStreak ??= { rewardedDay: null, count: 0 };
   const st = state.notebookStreak;
@@ -19524,7 +19638,62 @@ function applyLlmProviderUi() {
   }
 }
 
+/** 設定頁「習慣」區塊（2026-11-29）：開關、時段、一天幾次、刪除；連續天數。 */
+function renderHabitsSettings() {
+  const ul = $("#habit-list");
+  if (!ul || !state) return;
+  if (ul.contains(document.activeElement)) return;   // 正在改：不要重畫蓋掉
+  const hs = Habits.ensureHabits(state);
+  const day = dayNum();
+  const hourOpts = (lo, hi, v) => Array.from({ length: hi - lo + 1 }, (_, i) => lo + i).map(h => `<option value="${h}"${h === v ? " selected" : ""}>${h}</option>`).join("");
+  ul.innerHTML = hs.list.map(h => {
+    const st = Habits.streakOf(hs, h.id, day);
+    const L = hs.log[h.id];
+    const today = L && L.day === day ? L.count : 0;
+    return `<li data-id="${esc(h.id)}" class="${h.on ? "" : "off"}">`
+      + `<input type="checkbox" class="hb-on"${h.on ? " checked" : ""} aria-label="開關">`
+      + `<span class="hb-name">${esc(h.name)}</span>`
+      + `<span class="hb-streak">${h.on ? `今天 ${today}／${h.goal}${st > 1 ? `・連續 ${st} 天` : ""}` : "關"}</span>`
+      + `<button type="button" class="hb-del" aria-label="刪除">×</button>`
+      + `<span class="hb-when"><select class="hb-from" aria-label="開始">${hourOpts(0, 23, h.from)}</select>～<select class="hb-to" aria-label="結束">${hourOpts(1, 24, h.to)}</select>點・一天<select class="hb-goal" aria-label="次數">${hourOpts(1, 12, h.goal)}</select>次</span>`
+      + (h.kind === "journal" ? `<span class="hb-note">寫滿日誌會自動打勾</span>` : "")
+      + `</li>`;
+  }).join("") || `<li class="dim">還沒有習慣</li>`;
+  for (const li of ul.querySelectorAll("li[data-id]")) {
+    const id = li.dataset.id;
+    const upd = (patch) => { Habits.updateHabit(hs, id, patch); dirty = true; scheduleSave(); document.activeElement?.blur?.(); renderHabitsSettings(); };
+    li.querySelector(".hb-on").onchange = (e) => upd({ on: e.target.checked });
+    li.querySelector(".hb-from").onchange = (e) => upd({ from: +e.target.value });
+    li.querySelector(".hb-to").onchange = (e) => upd({ to: +e.target.value });
+    li.querySelector(".hb-goal").onchange = (e) => upd({ goal: +e.target.value });
+    li.querySelector(".hb-del").onclick = () => {
+      const h = hs.list.find(x => x.id === id);
+      if (!h || !confirm(`刪掉「${h.name}」這個習慣？（連續天數也會不見）`)) return;
+      Habits.removeHabit(hs, id);
+      state.quests = state.quests.filter(q => !(q.habit === id && (q.day ?? dayNum()) <= dayNum()));
+      dirty = true; scheduleSave(); renderAll();
+    };
+  }
+  const btn = $("#habit-add"), inp = $("#habit-new-name");
+  if (btn && !btn.dataset.bound) {
+    btn.dataset.bound = "1";
+    const go = () => {
+      const name = inp.value.trim();
+      if (!name) return;
+      const h = Habits.addHabit(Habits.ensureHabits(state), { name, from: 9, to: 21, goal: 1 });
+      if (!h) { toast(hs.list.length >= Habits.HABIT_KNOBS.MAX_HABITS ? "習慣最多 12 個" : "已經有這個習慣了", "bad"); return; }
+      inp.value = "";
+      inp.blur();
+      dirty = true; scheduleSave(); renderHabitsSettings();
+      toast(`加了「${h.name}」：9～21 點、一天 1 次（可以改）`, "good");
+    };
+    btn.onclick = go;
+    inp.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); go(); } });
+  }
+}
+
 function renderSettings() {
+  try { renderHabitsSettings(); } catch (e) { console.error("habits settings", e); }
   $("#set-player").value = state.settings.player || "";
   $("#set-sleep-start").value = state.settings.sleepStart;
   $("#set-sleep-end").value = state.settings.sleepEnd;

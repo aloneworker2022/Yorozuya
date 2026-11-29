@@ -124,4 +124,15 @@ t("2026-11-25 想做愛：只有妻子以上；性慾、飢渴越高越常；隔
   assert.equal(P.wantToday(st, now + 2), 2);
   assert.match(P.openerAsk("want", { stage: "wife" }), /要不要跟你做/);
 });
+t("2026-11-29 習慣：remind／suggest 權重 0（只由房間直接叫）；開場帶習慣名、再唸口氣；本地句換上習慣", () => {
+  const w = P.triggerWeights({ stage: "wife", miss: 80 });
+  assert.equal(w.remind, 0); assert.equal(w.suggest, 0);
+  const a = P.openerAsk("remind", { stage: "wife", detail: { habitName: "喝水", count: 2, goal: 6 } });
+  assert.match(a, /喝水/); assert.match(a, /2／6/); assert.match(a, /老婆關心老公/);
+  assert.match(P.openerAsk("remind", { stage: "wife", detail: { habitName: "運動", nag: 1 } }), /再唸/);
+  assert.match(P.openerAsk("suggest", { stage: "wife", detail: { habitName: "早睡", why: "常熬夜", from: 23, to: 24, goal: 1 } }), /常熬夜.*早睡/);
+  assert.match(P.fallbackOpener("remind", "wife", () => 0, { habitName: "看書" }), /看書/);
+  assert.match(P.fallbackOpener("remind", "wife", () => .99, { habitName: "看書", nag: 1 }), /看書/);
+  assert.equal(P.TRIGGER_ZH.remind, "提醒習慣");
+});
 console.log(`\n${pass} passed`);

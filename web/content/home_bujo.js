@@ -107,8 +107,8 @@ function focusQuest() {
   const q = b.focusId ? openTasks().find((x) => x.id === b.focusId) : null;
   if (q) return q;
   if (b.noFocus) return null;
-  // 沒選過：最早那件就是專注的
-  const first = openTasks().sort((a, z) => (a.at || 0) - (z.at || 0))[0] || null;
+  // 沒選過：最早那件就是專注的（習慣待辦「喝水 #習慣」這種不自動選，2026-11-29）
+  const first = openTasks().filter((x) => !x.habit).sort((a, z) => (a.at || 0) - (z.at || 0))[0] || null;
   b.focusId = first ? first.id : null;
   return first;
 }

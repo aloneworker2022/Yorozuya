@@ -1055,6 +1055,18 @@ body.card-center .q-body { justify-content: center; text-align: center; }
 }
 .setting-row input[type="text"] { width: 9em; text-align: right; }
 .setting-row input.wide { width: 13em; text-align: left; }
+/* 習慣（2026-11-29） */
+.habit-list { list-style: none; margin: .5em 0 0; padding: 0; }
+.habit-list li { padding: .5em 0; border-bottom: 1px solid var(--line); font-size: .85em; display: grid; grid-template-columns: auto 1fr auto auto; gap: .3em .6em; align-items: center; }
+.habit-list li.off .hb-name, .habit-list li.off .hb-when { opacity: .45; }
+.habit-list .hb-name { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.habit-list .hb-streak { color: var(--dim); font-size: .9em; white-space: nowrap; }
+.habit-list .hb-del { background: none; border: none; color: var(--dim); font: inherit; font-size: 1.1em; padding: 0 .3em; cursor: pointer; }
+.habit-list .hb-when { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: .35em; align-items: center; color: var(--dim); }
+.habit-list .hb-note { grid-column: 2 / -1; color: var(--dim); font-size: .85em; }
+.habit-list select { background: color-mix(in srgb, var(--text) 8%, transparent); border: none; border-radius: 8px; color: var(--text); font: inherit; padding: .2em .35em; }
+.habit-add button { background: color-mix(in srgb, var(--text) 12%, transparent); border: none; border-radius: 8px; color: var(--text); font: inherit; padding: .3em .8em; flex: none; }
+.habit-add input[type="text"] { flex: 1 1 auto; width: auto; text-align: left; min-width: 0; }
 .setting-row.model-row { align-items: flex-start; flex-wrap: wrap; }
 .model-fields { display: flex; flex-direction: column; gap: .35em; flex: 1 1 12em; min-width: 0; }
 .model-fields select,

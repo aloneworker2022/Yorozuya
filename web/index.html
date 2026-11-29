@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="萬事屋">
-<link rel="stylesheet" href="style.css?v=82">
+<link rel="stylesheet" href="style.css?v=83">
 <link rel="stylesheet" href="content/test_room.css?v=127">
 <link rel="stylesheet" href="home_bujo.css?v=4">
 <link rel="stylesheet" href="content/shop_counter.css?v=3">
@@ -287,6 +287,12 @@
           </select>
         </div>
         <div class="dim small" style="margin-top:-.35em">主頁「開始專注」的番茄鐘。她要在房間才能開；做完 +5 金、感情 +2。</div>
+      </div>
+      <div class="panel sub" id="habit-panel">
+        <h2>習慣</h2>
+        <div class="dim small">妻子以上會在時段內提醒你（喝水、運動…），並在今天的筆記加一筆「#習慣」待辦，打勾＝做到一次。一天做到目標次數算一天，連續第 n 天多給 n 金（最多 5）。她也會看你的狀況建議新習慣。</div>
+        <ul id="habit-list" class="habit-list"></ul>
+        <div class="setting-row habit-add"><input id="habit-new-name" type="text" maxlength="12" placeholder="新增習慣（例：冥想）"><button id="habit-add" type="button" class="btn">新增</button></div>
       </div>
       <div class="panel sub">
         <h2>AI</h2>
@@ -706,7 +712,7 @@
 <script src="content/room_frames.js?v=3"></script>
 <script src="content/room_desk.js?v=18"></script>
 <script src="content/test_room.js?v=39"></script>
-<script type="module" src="content/test_room_summon.js?v=445"></script>
-<script type="module" src="app.js?v=204"></script>
+<script type="module" src="content/test_room_summon.js?v=446"></script>
+<script type="module" src="app.js?v=205"></script>
 </body>
 </html>

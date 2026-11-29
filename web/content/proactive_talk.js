@@ -23,8 +23,9 @@ export const TALK_KNOBS = {
 };
 const K = TALK_KNOBS;
 
-export const TRIGGERS = ["miss", "share", "vent", "memory", "line", "woke", "bored", "want"];
-export const TRIGGER_ZH = { miss: "想你", share: "心情好想分享", vent: "心情差想討拍", memory: "外面發生的事", line: "LINE 群的事", woke: "剛睡醒", bored: "無聊", want: "想做愛" };
+// remind／suggest（習慣系統，2026-11-29 PLAN §4.10）：權重 0，只由房間照習慣到期直接叫（妻子以上）
+export const TRIGGERS = ["miss", "share", "vent", "memory", "line", "woke", "bored", "want", "remind", "suggest"];
+export const TRIGGER_ZH = { miss: "想你", share: "心情好想分享", vent: "心情差想討拍", memory: "外面發生的事", line: "LINE 群的事", woke: "剛睡醒", bored: "無聊", want: "想做愛" , remind: "提醒習慣", suggest: "建議新習慣" };
 
 /** 性慾數值 → 低／中／高／頂（跟 body_state libidoStage 同一套切法）。 */
 function libidoBand(n) { const a = Number(n) || 0; return a <= 7 ? "low" : a <= 15 ? "mid" : a <= 22 ? "high" : "peak"; }
@@ -168,13 +169,19 @@ export function openerAsk(trigger, { stage = "girlfriend", pet = "", playerName 
     woke: "你剛在房間裡睡醒，迷迷糊糊地走過來找他說話",
     bored: "你閒著沒事、有點無聊，走過來找他聊天",
     want: "你想跟他做愛了，自己走過來邀他",
+    remind: d.nag
+      ? `你剛剛已經提醒過他「${d.habitName || "喝水"}」，他到現在都還沒做。你再唸他一次：有點催、帶一點小不滿（照你的個性），要他現在就去做、做完在筆記上打勾`
+      : `你想提醒他該「${d.habitName || "喝水"}」了${d.goal > 1 ? `（今天做了 ${d.count || 0}／${d.goal} 次）` : ""}${d.streak > 1 ? `，他已經連續 ${d.streak} 天做到` : ""}，你幫他記在筆記上了，做完要打勾`,
+    suggest: `你最近注意到他的狀況：${d.why || "生活作息不太好"}。你想建議他養成「${d.habitName || "早睡"}」的習慣（${d.from ?? 9}～${d.to ?? 21} 點，一天 ${d.goal || 1} 次），問他好不好`,
   }[trigger] || "你想找他聊天";
   const patho = stage === "pathological_wife" ? "你很黏、很依賴，帶一點佔有慾。" : "";
   return [
     `（你自己走到他面前，主動找他說話：${why}。${patho}`,
     trigger === "want"
       ? "只寫你開口的第一句（一到兩句）：撒嬌、害羞或直白都可以（照你的個性），問他要不要跟你做。不要旁白。"
-      : "只寫你開口的第一句（一到兩句），用你平常的口氣，不要旁白，不要求他做愛、不要提性。",
+      : trigger === "remind" || trigger === "suggest"
+        ? "只寫你開口的第一句（一到兩句），像老婆關心老公那樣、用你平常的口氣，不要旁白，不要提性。"
+        : "只寫你開口的第一句（一到兩句），用你平常的口氣，不要旁白，不要求他做愛、不要提性。",
     `${addressRule(stage, pet, playerName)}`,
     "外面跟別人越線的事是秘密，不要提。）",
   ].join("");
@@ -189,10 +196,15 @@ const FALLBACK = {
   woke: ["嗯…我睡醒了…你在幹嘛…", "哈啊…睡好久…陪我說話。"],
   bored: ["好無聊喔～跟我聊天嘛。", "欸，你在忙嗎？"],
   want: ["老公……今天想要了，陪我好不好？", "欸……要不要做？我想要你。"],
+  remind: ["老公，{h}囉～我幫你記在筆記上了。", "該{h}了喔，記得打勾給我看。"],
+  remindNag: ["{h}啦！剛剛就跟你說了，怎麼還沒去？", "欸，{h}呢？不要裝沒聽到喔。"],
+  suggest: ["欸，我在想……你要不要每天{h}？我會提醒你。", "跟你說，我覺得你該養成{h}的習慣了，好不好？"],
 };
-export function fallbackOpener(trigger, stage = "girlfriend", rnd = Math.random) {
-  const pool = FALLBACK[trigger] || FALLBACK.bored;
-  let line = pool[Math.floor(rnd() * pool.length)];
+/** detail：remind／suggest 用 {habitName, nag}。 */
+export function fallbackOpener(trigger, stage = "girlfriend", rnd = Math.random, detail = {}) {
+  const key = trigger === "remind" && detail?.nag ? "remindNag" : trigger;
+  const pool = FALLBACK[key] || FALLBACK.bored;
+  let line = pool[Math.floor(rnd() * pool.length)].replace(/\{h\}/g, detail?.habitName || (trigger === "suggest" ? "早睡" : "喝水"));
   if (!isWifeStage(stage)) line = line.replace(/老公/g, "");
   if (isWifeStage(stage) && trigger !== "line" && trigger !== "want" && rnd() < .5) line = `老公，${line}`;
   return line;
