@@ -5224,6 +5224,11 @@ function sexStartBlocked() {
   return true;
 }
 
+/** 2026-11-29 使用者：射精動畫——畫面下方的陰莖一抽一抽、精液噴在對話框上慢慢流下去（pov_penis.js 聽這個事件）。cc＝這次射了多少（0＝空包彈）。 */
+function ejacFx(cc) {
+  if (!sheetOpen()) return;
+  try { document.dispatchEvent(new CustomEvent("player-ejaculate", { detail: { cc: Math.max(0, Number(cc) || 0) } })); } catch { /* 舊瀏覽器 */ }
+}
 function showClimaxTip(text = "射精了！") {
   if (!sheetOpen()) return;
   const el = $("climax-tip");
@@ -10364,7 +10369,7 @@ async function deliverUserTalk(text, opts = {}) {
           const inSex = girlInPenisSex(girl);
           noteAfterglow(girl, "his", { ejac: "external" });
           // 規則1：沒在正戲、只因興奮洩精 → 中央提示 1 秒
-          if (!inSex) showClimaxTip("射精了！");
+          if (!inSex) { showClimaxTip("射精了！"); ejacFx(climax.spentCc); }
         }
       } else if (verbalTease) {
         const vt = applyVerbalTease(girl, verbalTease.hit, {
@@ -10388,7 +10393,7 @@ async function deliverUserTalk(text, opts = {}) {
         } else if (hit && /射精|射了|射出來|外射|繳械|洩了/.test(raw)
           && !/內射|射進|灌進|中出|射在裡面/.test(raw)) {
           noteAfterglow(girl, "his", { ejac: "external" });
-          if (!girlInPenisSex(girl)) showClimaxTip("射精了！");
+          if (!girlInPenisSex(girl)) { showClimaxTip("射精了！"); ejacFx(14); }
         }
         // 閒聊：每一句都降侵犯（一般 −1..2、開心 −8..10）
         chatInvDecay = true;
@@ -11213,7 +11218,7 @@ async function playUndress(mode) {
       if (climax.line) lines.push({ role: "user", content: herView(climax.line) });
       bumpAffection(2, "射精");
       noteAfterglow(girl, "his", { ejac: "external" });
-      if (!girlInPenisSex(girl)) showClimaxTip("射精了！");
+      if (!girlInPenisSex(girl)) { showClimaxTip("射精了！"); ejacFx(climax.spentCc); }
     }
     if (!girl || !undressPlay) return;
     renderBodyPanel();
