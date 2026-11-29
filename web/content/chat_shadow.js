@@ -1220,6 +1220,22 @@
       if (line[k] === 2 && upper(k % W, Math.floor(k / W))) continue;   // 乳房輪廓只畫下半（外側下半＋下緣）
       tone[k] = 2; if (line[k] === 1 && k + W < n && kind[k + W] === 1 && !line[k + W]) tone[k + W] = 2;
     }
+    // 2026-11-29 使用者（外側陰影邊界沒有）：每邊乳房最外側一條連續的陰影邊界——從乳房高度 20% 往下到底，每一列找最外面那格乳房往內塗（3× 兩格、2× 一格），
+    //   接到下緣的月牙；用每列最外格畫（不靠 render 的輪廓點，那個在上半部會斷成小點）
+    {
+      const wO = K >= 3 ? 2 : 1;
+      for (let sd = 0; sd < 2; sd++) {
+        if (bBot[sd] < 0) continue;
+        const y0 = Math.round(bTop[sd] + .2 * (bBot[sd] - bTop[sd]));
+        for (let y = y0; y <= bBot[sd]; y++) {
+          let xo = -1;
+          if (sd === 0) { for (let x = 0; x < arX; x++) if (seg[y * W + x] === 2) { xo = x; break; } }
+          else { for (let x = W - 1; x >= arX; x--) if (seg[y * W + x] === 2) { xo = x; break; } }
+          if (xo < 0) continue;
+          for (let t = 0; t < wO; t++) { const x = sd === 0 ? xo + t : xo - t, k = y * W + x; if (x >= 0 && x < W && seg[k] === 2 && kind[k] === 1 && tone[k] !== 3) tone[k] = 2; }
+        }
+      }
+    }
     // 2026-11-29 使用者：下面再加深一階——乳房下緣貼著胸廓那一道（乳房下面往下約 0.8 人偶單位）＋乳房下緣輪廓用更深的陰影色
     {
       const DEEP = Math.max(2, Math.round(.8 * K));
