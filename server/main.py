@@ -367,6 +367,33 @@ def memos_diary(body: DiaryUpsert):
         raise HTTPException(status_code=e.status, detail=str(e)) from e
 
 
+class NoteUpsert(BaseModel):
+    text: str
+    name: str | None = None
+
+
+class MemoArchive(BaseModel):
+    name: str
+
+
+@app.post("/api/memos/note")
+def memos_note(body: NoteUpsert):
+    """2026-11-29：子彈筆記本的記事一筆一則同步到 Memos（#yorozuya #記事）。"""
+    try:
+        return memos.upsert_note(body.text, body.name)
+    except memos.MemosError as e:
+        raise HTTPException(status_code=e.status, detail=str(e)) from e
+
+
+@app.post("/api/memos/archive")
+def memos_archive(body: MemoArchive):
+    """記事刪掉或改成別的：封存那則 Memo。"""
+    try:
+        return memos.archive_memo(body.name)
+    except memos.MemosError as e:
+        raise HTTPException(status_code=e.status, detail=str(e)) from e
+
+
 @app.get("/api/save")
 def get_save():
     with db() as conn:

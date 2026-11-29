@@ -1807,6 +1807,7 @@ setInterval(async () => {
 function scheduleSave() {
   if (bootFailed) return;   // 存檔載入失敗的臨時狀態:絕不寫回,保住伺服器上的舊檔
   dirty = true;
+  try { scheduleNoteMemos(); } catch { /* 記事同步 Memos 出錯不影響存檔 */ }
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveNow, 800);
 }
@@ -13274,6 +13275,52 @@ function paintDiaryMeta() {
     } else {
       syncEl.textContent = "待同步";
     }
+  }
+}
+
+// 2026-11-29 使用者：子彈筆記本的「— 記事」也同步到 Memos——一筆一則（#yorozuya #記事）。
+//   存檔時（2.5 秒沒動才跑）比對 state.bujo.memoLinks{id:{name,hash}}：新的新增、改過的更新；
+//   刪掉或改成待辦／事件的那則封存（不刪，Memos 封存區找得回來）。後台沒設 Memos／舊伺服器沒有這個接口 → 10 分鐘後再試。
+let _noteMemoTimer = 0, _noteMemoBusy = false, _noteMemoRetryAt = 0;
+function scheduleNoteMemos() {
+  if (!state || Date.now() < _noteMemoRetryAt) return;
+  clearTimeout(_noteMemoTimer);
+  _noteMemoTimer = setTimeout(syncNoteMemos, 2500);
+}
+async function syncNoteMemos() {
+  if (_noteMemoBusy || !state || !state.bujo) return;
+  const b = state.bujo, links = (b.memoLinks ??= {});
+  const notes = (b.items || []).filter(it => it && it.k === "note" && String(it.t || "").trim());
+  const ids = new Set(notes.map(it => String(it.id)));
+  const post = (url, body) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), keepalive: document.visibilityState === "hidden" });
+  _noteMemoBusy = true;
+  let changed = false;
+  try {
+    for (const it of notes) {
+      const text = String(it.t).trim(), hash = strHash(text), L = links[it.id];
+      if (L && L.hash === hash) continue;
+      const r = await post("/api/memos/note", { text, name: (L && L.name) || null });
+      if (!r.ok) { const e = new Error("HTTP " + r.status); e.status = r.status; throw e; }
+      const j = await r.json().catch(() => ({}));
+      links[it.id] = { name: j.name || (L && L.name) || "", hash };
+      changed = true;
+    }
+    for (const id of Object.keys(links)) {
+      if (ids.has(id)) continue;
+      const L = links[id];
+      if (L && L.name) {
+        const r = await post("/api/memos/archive", { name: L.name });
+        if (!r.ok && r.status !== 404) { const e = new Error("HTTP " + r.status); e.status = r.status; throw e; }
+      }
+      delete links[id];
+      changed = true;
+    }
+  } catch (err) {
+    console.warn("記事同步 Memos 失敗", err);
+    _noteMemoRetryAt = Date.now() + (err.status === 503 || err.status === 404 || err.status === 405 ? 10 * 60000 : 60000);
+  } finally {
+    _noteMemoBusy = false;
+    if (changed) { dirty = true; clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 800); }   // 記下 memo 的 name（不再觸發一次同步）
   }
 }
 

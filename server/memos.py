@@ -176,3 +176,42 @@ def upsert_diary(ymd: str, text: str, name: str | None = None) -> dict:
             pass
     memo = _request("POST", "memos", {"content": content, "visibility": "PRIVATE"})
     return {"ok": True, "name": _name_of(memo), "created": True}
+
+
+def format_note(text: str) -> str:
+    """子彈筆記本的一筆記事（2026-11-29 使用者：記事也同步到 Memos，一筆一則）。"""
+    body = (text or "").strip()
+    return f"{body}\n\n#yorozuya #記事\n" if body else "#yorozuya #記事\n"
+
+
+def upsert_note(text: str, name: str | None = None) -> dict:
+    """新增或更新一則記事 Memo；name 給了就先更新那一則（找不到才新增）。"""
+    content = format_note(text)
+    if name:
+        n = name if name.startswith("memos/") else f"memos/{name}"
+        try:
+            memo = _request("PATCH", n, {"content": content, "visibility": "PRIVATE"})
+            return {"ok": True, "name": _name_of(memo) or n, "created": False}
+        except MemosError:
+            pass
+    memo = _request("POST", "memos", {"content": content, "visibility": "PRIVATE"})
+    return {"ok": True, "name": _name_of(memo), "created": True}
+
+
+def archive_memo(name: str) -> dict:
+    """記事刪掉／改成待辦或事件：把那則 Memo 封存（不刪，Memos 裡的封存區找得回來）。"""
+    n = (name or "").strip()
+    if not n:
+        raise MemosError("沒有 memo name", status=400)
+    n = n if n.startswith("memos/") else f"memos/{n}"
+    last: MemosError | None = None
+    for body in ({"state": "ARCHIVED"}, {"rowStatus": "ARCHIVED"}):   # 新版 Memos 叫 state，舊版叫 rowStatus
+        try:
+            _request("PATCH", n, body)
+            return {"ok": True, "name": n}
+        except MemosError as e:
+            if "HTTP 404" in str(e):   # 已經被刪掉了：當作完成
+                return {"ok": True, "name": n, "gone": True}
+            last = e
+    raise last or MemosError("封存失敗")
+
