@@ -1263,7 +1263,7 @@
       }
     }
     // 2026-11-29 第六版（使用者：上胸隆起、鼓起的效果；選了「高光＋乳溝弧線」）：以乳暈為中心、乳暈那一列乳房半寬為半徑的正圓球——
-    //   ① 高光：球面朝光（乳房光 LB）點積 >.9、乳暈以上那塊塗亮一階（HI）；② 乳溝弧線：球的輪廓往內（乳溝）到往上 8°～75° 那一段，一格陰影色（像「)(」）
+    //   ① 高光：球面朝光（乳房光 LB）點積 >.9、乳暈以上那塊塗亮一階（HI）；② 乳溝弧線——第八版拿掉（使用者：乳房是從上胸滿滿下來，乳溝不會有這條）
     //   穿著胸罩／上衣時不畫（球心的乳暈在布底下，胸罩上面露出來那一點會變成一塊塊亮斑）
     if (!ex.dressed) {
       for (let sd = 0; sd < 2; sd++) {
@@ -1271,21 +1271,17 @@
         for (let k = 0; k < n; k++) if ((kind[k] === 3 || kind[k] === 4) && (k % W < arX ? 0 : 1) === sd) { sx += k % W; sy += Math.floor(k / W); c++; }
         if (c < arMin) continue;
         // 2026-11-29 第七版（使用者：弧線錯誤）：圓心不用乳暈（乳頭往外偏，畫出來的圓沒對齊乳房）——用乳房實際的輪廓擬合橢圓：
-        //   乳房下半最寬那一列＝中心，最寬處一半＝橫半徑，到下緣＝縱半徑；弧線就是乳房下緣、內側輪廓順著往上延伸的那一段
+        //   乳房下半最寬那一列＝中心，最寬處一半＝橫半徑，到下緣＝縱半徑
         const h0 = bBot[sd] - bTop[sd]; let yW = -1, wW = 0;
         for (let y = Math.round(bTop[sd] + .35 * h0); y <= bBot[sd]; y++) { const a1 = rowA[sd][y], b1 = rowB[sd][y]; if (a1 >= 0 && b1 - a1 + 1 > wW) { wW = b1 - a1 + 1; yW = y; } }
         if (yW < 0) continue;
-        const ecx = (rowA[sd][yW] + rowB[sd][yW] + 1) / 2, ecy = yW + .5, rx = Math.max(2 * K, wW / 2), ry = Math.max(2 * K, .6 * rx, bBot[sd] + 1 - ecy), inner = sd === 0 ? 1 : -1;
+        const ecx = (rowA[sd][yW] + rowB[sd][yW] + 1) / 2, ecy = yW + .5, rx = Math.max(2 * K, wW / 2), ry = Math.max(2 * K, .6 * rx, bBot[sd] + 1 - ecy);
         for (let y = Math.max(0, Math.floor(ecy - ry - 1)); y <= Math.min(Hh - 1, Math.ceil(ecy + 1)); y++) for (let x = Math.max(0, Math.floor(ecx - rx - 1)); x <= Math.min(W - 1, Math.ceil(ecx + rx + 1)); x++) {
           const k = y * W + x; if (kind[k] !== 1 || seg[k] !== 2) continue;   // 只畫在乳房上（遮胸的手臂不畫）
           const dx = x + .5 - ecx, dy = y + .5 - ecy, u = dx / rx, v = dy / ry, e = Math.hypot(u, v);
           if (tone[k] === 1 && e < 1 && dy < 0) {   // 高光：橢球上半朝光那塊
             const z = Math.sqrt(Math.max(0, 1 - e * e));
             if (u * LB[0] + v * LB[1] + z * LB[2] > .955) tone[k] = 4;
-          }
-          if (Math.abs(e - 1) * Math.min(rx, ry) < .55 && dy < 0) {
-            const ang = Math.atan2(-v, u * inner) * 180 / Math.PI;   // 0＝往內（乳溝）、90＝正上
-            if (ang > 8 && ang < 55 && y > bTop[sd] + .2 * h0) tone[k] = 2;   // 不爬到乳房最上面（大罩杯會碰到鎖骨）
           }
         }
       }
