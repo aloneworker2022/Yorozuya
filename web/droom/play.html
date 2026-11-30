@@ -43,7 +43,7 @@ canvas{image-rendering:pixelated;width:min(96vw,960px);aspect-ratio:4/3;backgrou
 <script src="/droom/parts_shade.js?v=3"></script>
 <script src="/droom/eyes_big.js?v=27"></script>
 <script src="/droom/gl3d.js?v=1"></script>
-<script src="/droom/park.js?v=2"></script>
+<script src="/droom/park.js?v=3"></script>
 <script>
 // 房間：內部 6×6 地板（外圈為牆，粉色牆面一段點綴）
 const M=["11111111","10000001","10000001","10000002","10000002","10000001","10000001","11111111"];
@@ -472,7 +472,7 @@ async function vrStart(){if(!DroomPark.init()){alert("公園 VR 需要支援 Web
  if(YA){let ok=false;try{ok=YA.startHeadTracking?YA.startHeadTracking():false}catch(e){}try{YA.setLandscape&&YA.setLandscape(true);YA.setKeepScreenOn&&YA.setKeepScreenOn(true)}catch(e){}   // App：殼負責轉橫向、全螢幕、追頭
   if(!YA.startHeadTracking)note="（App 太舊，請到設定下載新版手機 App 才能轉頭）";else if(!ok)note="（這支手機沒有旋轉感測器）"}
  else{try{await vrEl.requestFullscreen?.()}catch(e){}try{await screen.orientation?.lock?.("landscape")}catch(e){}if(!isSecureContext)note="（不是 https，瀏覽器不給陀螺儀；請用手機 App 開）"}
- const m=document.getElementById("vrmsg");m.textContent=note+"公園步道・平視正前方自動前進・左右上下偏離 2° 即停";setTimeout(()=>m.textContent="",note?8000:4000)}
+ const m=document.getElementById("vrmsg");m.textContent=note+"公園步道・將中央十字對準圓圈前進・移出圓圈即停";setTimeout(()=>m.textContent="",note?8000:4000)}
 function vrStop(){VR_ON=false;keys.KeyW=0;vrEl.style.display="none";if(YA){try{YA.stopHeadTracking&&YA.stopHeadTracking();YA.setLandscape&&YA.setLandscape(false);YA.setKeepScreenOn&&YA.setKeepScreenOn(false)}catch(e){}}
  try{screen.orientation?.unlock?.()}catch(e){}if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})}
 document.getElementById("vrb").addEventListener("click",vrStart);

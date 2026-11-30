@@ -2,8 +2,56 @@
 // Repeat the material every 600m so rebasing never changes a visible tile or grass patch.
 (function () {
   const canvas = document.createElement('canvas');
-  let gl, program, distance = 0, heading = null, yaw = 0, pitch = 0, stamp = -Infinity;
+  let gl, program, scenery, sceneryBuffer, groundBuffer, sceneryCount=0, segment=null;
+  let distance = 0, heading = null, yaw = 0, pitch = 0, stamp = -Infinity, walking=false;
+  let seed=Math.random()*10000;
   const limit = 2 * Math.PI / 180;
+  // The circle is fixed on the path's forward bearing, while the cross follows the head.
+  function target(){
+    const z=Math.cos(yaw)*Math.cos(pitch);
+    return {z,x:-Math.sin(yaw)/z,y:-Math.cos(yaw)*Math.sin(pitch)/z};
+  }
+  function aligned(){const t=target();return t.z>0&&Math.hypot(t.x,t.y)<=Math.tan(limit);}
+  function buildScenery(base){
+    const v=[];
+    const tri=(a,b,c,color)=>{for(const p of [a,b,c])v.push(...p,...color);};
+    function box(x,y,z,w,h,d,color){
+      const p=[[x-w/2,y,z-d/2],[x+w/2,y,z-d/2],[x+w/2,y+h,z-d/2],[x-w/2,y+h,z-d/2],
+        [x-w/2,y,z+d/2],[x+w/2,y,z+d/2],[x+w/2,y+h,z+d/2],[x-w/2,y+h,z+d/2]];
+      for(const [a,b,c,d,k] of [[0,1,2,3,.8],[5,4,7,6,.9],[4,0,3,7,.75],[1,5,6,2,.85],[3,2,6,7,1]]){
+        const shade=color.map(n=>n*k);tri(p[a],p[b],p[c],shade);tri(p[a],p[c],p[d],shade);
+      }
+    }
+    function crown(x,y,z,r,color){
+      for(let i=0;i<8;i++){
+        const a=i*Math.PI/4,b=(i+1)*Math.PI/4;
+        const p=[x+Math.cos(a)*r,y,z+Math.sin(a)*r],q=[x+Math.cos(b)*r,y,z+Math.sin(b)*r];
+        const c=color.map(n=>n*(.76+.24*(i/7)));
+        tri(p,q,[x,y+r*1.3,z],c);tri(q,p,[x,y-r*.65,z],c);
+      }
+    }
+    const rand=(n)=>{const x=Math.sin(n*127.1+seed)*43758.5453;return x-Math.floor(x);};
+    for(let i=base-7;i<=base+7;i++)for(const side of [-1,1]){
+      const id=((i%150)+150)%150*19+(side+1)*3;
+      const z=(i-base)*4+rand(id)*2,x=side*(2+rand(id+1)*3.7),kind=rand(id+2);
+      if(kind<.48){
+        const h=2.5+rand(id+3)*1.6;
+        box(x,0,z,.22,h,.22,[.38,.27,.17]);
+        crown(x,h,z,1+rand(id+4)*.6,[.23,.43,.22]);
+        crown(x,h+.6,z,.85,[.32,.51,.24]);
+      }else if(kind<.76){
+        crown(x,.45,z,.65,[.32,.49,.22]);crown(x+.35,.3,z+.35,.4,[.42,.56,.25]);
+      }else{
+        const bx=side*2.05,wood=[.57,.37,.21],metal=[.22,.27,.25];
+        for(const dz of [-.6,.6])box(bx,0,z+dz,.48,.48,.09,metal);
+        for(const dx of [-.18,0,.18])box(bx+dx,.48,z,.16,.07,1.65,wood);
+        for(const dz of [-.68,.68])box(bx+side*.24,.45,z+dz,.06,.65,.06,metal);
+        for(const y of [.74,.96])box(bx+side*.24,y,z,.08,.16,1.65,wood);
+      }
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER,sceneryBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(v),gl.STATIC_DRAW);
+    sceneryCount=v.length/6;segment=base;
+  }
   function init() {
     if (gl) return true;
     gl = canvas.getContext('webgl', { alpha: false, antialias: false });
@@ -29,14 +77,14 @@
           vec2 ground=vec2(eye*cy,-eye*sy)+ray.xz*t;
           vec2 p=ground+vec2(0.,scroll); // Moving scenery; camera position never advances.
           float d=length(ray.xz*t);
-          if(d<10.){
+          if(d<25.){
             if(abs(p.x)<1.2){
               vec2 tile=vec2(p.x/.4,(p.y+mod(floor(p.x/.4),2.)*.3)/.6);
               vec2 f=fract(tile);float joint=step(.025,min(min(f.x,1.-f.x),min(f.y,1.-f.y)));
               col=mix(vec3(.39,.42,.39),vec3(.65,.64,.59)+hash(vec2(floor(tile.x),mod(floor(tile.y),1000.)))*.065,joint);
             }else if(abs(p.x)<1.32){col=vec3(.49,.52,.46);}
             else{float n=hash(vec2(floor(p.x*90.),mod(floor(p.y*90.),54000.)));col=mix(vec3(.22,.36,.16),vec3(.36,.49,.23),n);}
-            col=mix(col,fog,smoothstep(3.,10.,d));
+            col=mix(col,fog,smoothstep(8.,25.,d));
           }
         }
         gl_FragColor=vec4(col,1.);
@@ -44,31 +92,63 @@
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
     gl.useProgram(program);
-    const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);
+    groundBuffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,groundBuffer);
     gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,-1,1,1,-1,1,1]),gl.STATIC_DRAW);
     const a=gl.getAttribLocation(program,'pos');gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);
+    scenery=gl.createProgram();
+    gl.attachShader(scenery,shader(gl.VERTEX_SHADER,`attribute vec3 pos,color;uniform vec2 look;uniform float shift,eye,aspect;varying vec3 tint;varying float dist;
+      void main(){float sy=sin(look.x),cy=cos(look.x),sp=sin(look.y),cp=cos(look.y);
+        vec3 p=pos-vec3(eye*cy,1.65,shift-eye*sy);
+        float x=dot(p,vec3(cy,0.,-sy)),y=dot(p,vec3(-sy*sp,cp,-cy*sp)),z=dot(p,vec3(sy*cp,sp,cy*cp));
+        gl_Position=vec4(x/.66,y*aspect/.66,(z*40.05-4.)/39.95,z);tint=color;dist=length(p.xz);}`));
+    gl.attachShader(scenery,shader(gl.FRAGMENT_SHADER,`precision mediump float;varying vec3 tint;varying float dist;
+      void main(){gl_FragColor=vec4(mix(tint,vec3(.73,.79,.76),smoothstep(8.,25.,dist)),1.);}`));
+    gl.linkProgram(scenery);if(!gl.getProgramParameter(scenery,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(scenery));
+    sceneryBuffer=gl.createBuffer();
     return true;
   }
   window.DroomPark = {
     init,
-    reset(){distance=0;heading=null;yaw=0;pitch=0;stamp=-Infinity;},
+    reset(){distance=0;heading=null;yaw=0;pitch=0;stamp=-Infinity;walking=false;segment=null;seed=Math.random()*10000;},
     head(h,p,now=performance.now()){
       if(!Number.isFinite(h)||!Number.isFinite(p))return;
       if(heading===null)heading=h;
       yaw=Math.atan2(Math.sin(h-heading),Math.cos(h-heading));pitch=p;stamp=now;
     },
     update(dt,now=performance.now()){
-      const walking=!document.hidden&&now-stamp<350&&Math.abs(yaw)<=limit&&Math.abs(pitch)<=limit;
+      walking=!document.hidden&&now-stamp<350&&aligned();
       if(walking)distance+=Math.min(.05,Math.max(0,dt))*1.1;
       return walking;
     },
     draw(ctx,w,h){
       const ew=Math.floor(w/2);if(canvas.width!==ew||canvas.height!==h){canvas.width=ew;canvas.height=h;}gl.viewport(0,0,ew,h);
+      if(segment!==Math.floor(distance/4))buildScenery(Math.floor(distance/4));
+      gl.useProgram(program);
       gl.uniform2f(gl.getUniformLocation(program,'look'),yaw,pitch);
       gl.uniform1f(gl.getUniformLocation(program,'scroll'),distance%600);
       gl.uniform1f(gl.getUniformLocation(program,'aspect'),ew/h);
-      for(const eye of [-1,1]){gl.uniform1f(gl.getUniformLocation(program,'eye'),eye*.032);gl.drawArrays(gl.TRIANGLES,0,6);ctx.drawImage(canvas,eye<0?0:ew,0,ew,h);}
+      for(const eye of [-1,1]){
+        gl.useProgram(program);gl.disable(gl.DEPTH_TEST);
+        gl.bindBuffer(gl.ARRAY_BUFFER,groundBuffer);
+        const a=gl.getAttribLocation(program,'pos');gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);
+        gl.uniform1f(gl.getUniformLocation(program,'eye'),eye*.032);gl.drawArrays(gl.TRIANGLES,0,6);
+        gl.useProgram(scenery);gl.enable(gl.DEPTH_TEST);gl.clear(gl.DEPTH_BUFFER_BIT);
+        gl.uniform2f(gl.getUniformLocation(scenery,'look'),yaw,pitch);
+        gl.uniform1f(gl.getUniformLocation(scenery,'shift'),distance-segment*4);
+        gl.uniform1f(gl.getUniformLocation(scenery,'aspect'),ew/h);
+        gl.uniform1f(gl.getUniformLocation(scenery,'eye'),eye*.032);
+        gl.bindBuffer(gl.ARRAY_BUFFER,sceneryBuffer);
+        for(const [name,offset] of [['pos',0],['color',12]]){const a=gl.getAttribLocation(scenery,name);gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,3,gl.FLOAT,false,24,offset);}
+        gl.drawArrays(gl.TRIANGLES,0,sceneryCount);
+        const left=eye<0?0:ew;ctx.drawImage(canvas,left,0,ew,h);
+        // Direction marker at optical infinity: identical placement in both eyes.
+        const t=target(),scale=ew/1.32,cx=left+ew/2,cy=h/2;
+        ctx.save();ctx.beginPath();ctx.rect(left,0,ew,h);ctx.clip();
+        ctx.lineWidth=Math.max(1.5,ew/350);ctx.strokeStyle=walking?'#b8ffc4':'#ffffff';ctx.shadowColor='#243c30';ctx.shadowBlur=3;
+        if(t.z>0){ctx.beginPath();ctx.arc(cx+t.x*scale,cy-t.y*scale,Math.tan(limit)*scale,0,Math.PI*2);ctx.stroke();}
+        const cross=Math.max(3,ew*.007);ctx.beginPath();ctx.moveTo(cx-cross,cy);ctx.lineTo(cx+cross,cy);ctx.moveTo(cx,cy-cross);ctx.lineTo(cx,cy+cross);ctx.stroke();ctx.restore();
+      }
     },
-    state(){return {distance,yaw,pitch};}
+    state(){return {distance,yaw,pitch,walking};}
   };
 })();
