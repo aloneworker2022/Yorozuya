@@ -10,7 +10,8 @@
   const maxDown=65*Math.PI/180;
   function buildBody(){
     const v=[];
-    // Photo reference: dark shirt at lower edge, shorts and sandals beyond it.
+    // Body centred below the eyes; ankles under hips, toes extend only from the feet.
+    // The torso occludes the legs naturally; never move feet forward to reveal them.
     // Fixed in player space, never translated with the moving park.
     function ellipsoid(x,y,z,rx,ry,rz,color){
       const point=(a,b)=>[x+rx*Math.sin(a)*Math.cos(b),y+ry*Math.cos(a),z+rz*Math.sin(a)*Math.sin(b)];
@@ -25,11 +26,11 @@
     for(const side of [-1,1]){
       const x=side*.20;
       ellipsoid(x,.28,.04,.085,.23,.09,skin);
-      ellipsoid(x,.045,.20,.095,.035,.19,sandal);
-      ellipsoid(x,.09,.22,.085,.055,.16,skin);
-      for(let i=0;i<5;i++)ellipsoid(x+side*(i-2)*.03,.08,.36-Math.abs(i-1)*.012,.020,.03,.035,skin);
-      ellipsoid(x,.14,.25,.095,.018,.035,sandal);
-      ellipsoid(x,.15,.10,.085,.022,.035,sandal);
+      ellipsoid(x,.045,.045,.095,.035,.19,sandal);
+      ellipsoid(x,.09,.065,.085,.055,.16,skin);
+      for(let i=0;i<5;i++)ellipsoid(x+side*(i-2)*.03,.08,.205-Math.abs(i-1)*.012,.020,.03,.035,skin);
+      ellipsoid(x,.14,.095,.095,.018,.035,sandal);
+      ellipsoid(x,.15,-.055,.085,.022,.035,sandal);
       ellipsoid(x,.63,-.015,.14,.23,.15,shorts);
     }
     // Open-ended shirt surface runs off the lower view, rather than a detached sphere.
@@ -223,10 +224,9 @@
         gl.bindBuffer(gl.ARRAY_BUFFER,sceneryBuffer);
         for(const [name,offset] of [['pos',0],['color',12]]){const a=gl.getAttribLocation(scenery,name);gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,3,gl.FLOAT,false,24,offset);}
         gl.drawArrays(gl.TRIANGLES,0,sceneryCount);
-        // Small forward head movement while looking down reveals the feet past the shirt.
-        // Full opaque geometry is always present; visibility comes from projection/occlusion.
-        const lean=.10*Math.max(0,Math.min(1,(-pitch*180/Math.PI-55)/10));
-        gl.uniform1f(gl.getUniformLocation(scenery,'shift'),lean);
+        // Always draw the same body at the same origin with the same depth buffer.
+        // Only the look rotation changes: no angle-triggered reveal or forward head shift.
+        gl.uniform1f(gl.getUniformLocation(scenery,'shift'),0);
         gl.bindBuffer(gl.ARRAY_BUFFER,bodyBuffer);
         for(const [name,offset] of [['pos',0],['color',12]]){const a=gl.getAttribLocation(scenery,name);gl.vertexAttribPointer(a,3,gl.FLOAT,false,24,offset);}
         gl.drawArrays(gl.TRIANGLES,0,bodyCount);
