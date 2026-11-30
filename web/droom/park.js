@@ -12,6 +12,46 @@
     return {z,x:-Math.sin(yaw)/z,y:-Math.cos(yaw)*Math.sin(pitch)/z};
   }
   function aligned(){const t=target();return t.z>0&&Math.hypot(t.x,t.y)<=Math.tan(limit);}
+  function drawAngles(ctx,left,w,h){
+    const unit=Math.max(1,Math.min(w/422,h/390)),cx=left+w/2,cy=h/2,scale=w/1.32;
+    const yawDeg=yaw*180/Math.PI,pitchDeg=pitch*180/Math.PI;
+    const label=(n,negative,positive)=>Math.abs(n)<.05?'0°':`${n<0?negative:positive} ${Math.abs(n).toFixed(1)}°`;
+    ctx.save();ctx.beginPath();ctx.rect(left,0,w,h);ctx.clip();
+    ctx.font=`${11*unit}px system-ui`;ctx.lineWidth=unit;
+    ctx.fillStyle='#edfff7';ctx.strokeStyle='rgba(237,255,247,.8)';
+    ctx.shadowColor='#142b21';ctx.shadowBlur=3*unit;
+    // Instrument tapes: centre index is the current angle, 5° ticks / 10° labels.
+    for(const y of [h*.09,h*.91]){
+      const sign=y<cy?1:-1;
+      ctx.beginPath();ctx.moveTo(left+w*.15,y);ctx.lineTo(left+w*.85,y);ctx.stroke();
+      for(let deg=-180;deg<180;deg+=5){
+        const delta=Math.atan2(Math.sin(deg*Math.PI/180-yaw),Math.cos(deg*Math.PI/180-yaw));
+        if(Math.abs(delta)>Math.PI/3)continue;
+        const x=cx+Math.tan(delta)*scale;if(x<left+w*.15||x>left+w*.85)continue;
+        const major=deg%10===0;
+        ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x,y+sign*(major?7:4)*unit);ctx.stroke();
+        if(major){ctx.textAlign='center';ctx.textBaseline=sign>0?'top':'bottom';ctx.fillText(deg===0?'0°':`${deg<0?'左':'右'}${Math.abs(deg)}°`,x,y+sign*10*unit);}
+      }
+      ctx.beginPath();ctx.moveTo(cx-3*unit,y-sign*5*unit);ctx.lineTo(cx,y);ctx.lineTo(cx+3*unit,y-sign*5*unit);ctx.stroke();
+    }
+    for(const x of [left+w*.08,left+w*.92]){
+      const sign=x<cx?1:-1;
+      ctx.beginPath();ctx.moveTo(x,h*.24);ctx.lineTo(x,h*.76);ctx.stroke();
+      for(let deg=-90;deg<=90;deg+=5){
+        const delta=deg*Math.PI/180-pitch;if(Math.abs(delta)>Math.PI/3)continue;
+        const y=cy-Math.tan(delta)*scale;if(y<h*.24||y>h*.76)continue;
+        const major=deg%10===0;
+        ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+sign*(major?7:4)*unit,y);ctx.stroke();
+        if(major){ctx.textAlign=sign>0?'left':'right';ctx.textBaseline='middle';ctx.fillText(deg===0?'0°':`${deg<0?'下':'上'}${Math.abs(deg)}°`,x+sign*10*unit,y);}
+      }
+      ctx.beginPath();ctx.moveTo(x-sign*5*unit,cy-3*unit);ctx.lineTo(x,cy);ctx.lineTo(x-sign*5*unit,cy+3*unit);ctx.stroke();
+    }
+    ctx.textAlign='center';ctx.textBaseline='middle';ctx.font=`${12*unit}px system-ui`;
+    ctx.fillText(`轉頭 ${label(yawDeg,'左','右')}  ｜  ${label(pitchDeg,'低頭','抬頭')}`,cx,h*.2);
+    ctx.font=`${10*unit}px system-ui`;
+    ctx.fillText(heading===null?'等待頭部感測':'左右 0°＝進入方向 · 上下 0°＝平視',cx,h*.82);
+    ctx.restore();
+  }
   function buildScenery(base){
     const v=[];
     const tri=(a,b,c,color)=>{for(const p of [a,b,c])v.push(...p,...color);};
@@ -147,6 +187,7 @@
         ctx.lineWidth=Math.max(1.5,ew/350);ctx.strokeStyle=walking?'#b8ffc4':'#ffffff';ctx.shadowColor='#243c30';ctx.shadowBlur=3;
         if(t.z>0){ctx.beginPath();ctx.arc(cx+t.x*scale,cy-t.y*scale,Math.tan(limit)*scale,0,Math.PI*2);ctx.stroke();}
         const cross=Math.max(3,ew*.007);ctx.beginPath();ctx.moveTo(cx-cross,cy);ctx.lineTo(cx+cross,cy);ctx.moveTo(cx,cy-cross);ctx.lineTo(cx,cy+cross);ctx.stroke();ctx.restore();
+        drawAngles(ctx,left,ew,h);
       }
     },
     state(){return {distance,yaw,pitch,walking};}
