@@ -819,7 +819,8 @@
       if (pose === 'lie_phone' || pose === 'bed_phone') {   // 仰躺滑手機：一腳屈膝、雙手舉著手機
         // bed_phone（2026-11-30 使用者：看文章時躺在床上看）：同一個姿勢轉 90° 順著床的躺位（跟 sleep_curl 同一條軸、頭朝 -x），墊到床面
         sh.xf = pose === 'bed_phone'
-          ? { R: mulR(rotZ(-90), rotX(90)), t: [P.H * .5, 0, 7.2 + (opts.seat || 0)] }
+          // 床的躺位 height 19 是床架，被子頂在 29（room_furniture bed）；側睡身體厚看不出來，仰躺扁會沉進床 → 墊高到被子上（2026-11-30 使用者）
+          ? { R: mulR(rotZ(-90), rotX(90)), t: [P.H * .58, 0, 7.2 + (opts.seat || 0) + 10] }
           : { R: rotX(90), t: [0, P.H * .45, 7.2] };
         sh.floor = true;
         const tor = torso(sh, P, doll, 0, 0, 0, [0, 0, f ? .35 : 0, 0]);
