@@ -4,7 +4,7 @@
 RSSHub 裝在 RP5（Docker，見 deploy/rsshub/），沒開或連不到就直接退下一層，不會卡住。
 
 - 網址：環境變數 RSSHUB_URL（預設 http://127.0.0.1:1200）。
-- 存取密碼：RSSHUB_KEY（= RSSHub 的 ACCESS_KEY）。用 RSSHub 的 code=md5(路徑+密碼) 簽，密碼本身不放進網址。
+- 存取密碼：deploy/rsshub/.env 的 RSSHUB_KEY（RSSHub 容器也讀這份；環境變數 RSSHUB_KEY 有設則優先）。用 RSSHub 的 code=md5(路徑+密碼) 簽，密碼本身不放進網址。
 - 興趣對來源：下面 SOURCES，路由名都從 RSSHub 套件（2026.11.30）的路由表核對過，只用不需要設定、沒有反爬標記的。
   興趣對不到（插花、多肉…）或來源沒東西 → RSSHub 的 Bing 搜尋（/bing/search/:keyword）找網頁。
 - 一律帶 mode=fulltext（RSSHub 自己抓全文）、format=json（JSON Feed）、limit；簡體來源加 opencc=s2tw 轉繁體。
@@ -17,6 +17,7 @@ import html
 import os
 import random
 import re
+from pathlib import Path
 from urllib.parse import quote, urlencode
 
 import httpx
@@ -51,8 +52,24 @@ def base_url() -> str:
     return (os.environ.get("RSSHUB_URL") or DEFAULT_URL).rstrip("/")
 
 
+ENV_FILE = Path(__file__).resolve().parent.parent / "deploy" / "rsshub" / ".env"
+
+
+def _key_from_env_file(path: Path = ENV_FILE) -> str:
+    """deploy/rsshub/.env 裡的 RSSHUB_KEY（跟 RSSHub 容器讀同一份，只要改一個地方）。"""
+    try:
+        for line in path.read_text(encoding="utf-8").splitlines():
+            k, sep, v = line.strip().partition("=")
+            if sep and k.strip() == "RSSHUB_KEY":
+                return v.strip().strip('"').strip("'")
+    except OSError:
+        pass
+    return ""
+
+
 def access_key() -> str:
-    return (os.environ.get("RSSHUB_KEY") or os.environ.get("RSSHUB_ACCESS_KEY") or "").strip()
+    """環境變數 RSSHUB_KEY 優先；沒設就讀 deploy/rsshub/.env。"""
+    return (os.environ.get("RSSHUB_KEY") or os.environ.get("RSSHUB_ACCESS_KEY") or _key_from_env_file() or "").strip()
 
 
 def sources_for(topic: str) -> list[tuple[str, bool]]:

@@ -65,7 +65,7 @@ cp env.example .env        # 改 RSSHUB_KEY 成一串亂碼
 docker compose up -d       # 只開在 127.0.0.1:1200
 ```
 
-遊戲伺服器的環境變數：`RSSHUB_KEY`（跟 `.env` 同一個）、`RSSHUB_URL`（預設 `http://127.0.0.1:1200`），設好重啟 uvicorn。密碼用 RSSHub 的 `code` 簽名，不會出現在網址裡。大約兩週 `docker compose pull && docker compose up -d` 更新一次。
+密碼只要改 `deploy/rsshub/.env` 這一個地方：RSSHub 容器和遊戲伺服器都讀它（改完 `docker compose up -d` 再重啟 uvicorn）。要放別處也可以用環境變數 `RSSHUB_KEY` 蓋過；RSSHub 不在本機就設 `RSSHUB_URL`（預設 `http://127.0.0.1:1200`）。密碼用 RSSHub 的 `code` 簽名，不會出現在網址裡。大約兩週 `docker compose pull && docker compose up -d` 更新一次。
 
 ### AI 供應商
 

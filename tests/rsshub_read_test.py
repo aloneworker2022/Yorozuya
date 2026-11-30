@@ -41,6 +41,14 @@ def main():
     u2 = R.feed_url(R.search_route("插花")[0], simplified=True, key="", base="http://rp5:1200")
     assert "opencc=s2tw" in u2 and "code=" not in u2 and "%E6%8F%92%E8%8A%B1" in u2
 
+    # 密碼：沒設環境變數就讀 deploy/rsshub/.env
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        f = Path(d) / ".env"
+        f.write_text("# 註解\nRSSHUB_KEY='abc123'\n", encoding="utf-8")
+        assert R._key_from_env_file(f) == "abc123"
+        assert R._key_from_env_file(Path(d) / "沒有") == ""
+
     # 解析／清 HTML
     items = R.parse_feed(FEED)
     assert [x["url"] for x in items] == ["https://a.example/1", "https://a.example/2"]
