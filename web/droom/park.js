@@ -10,7 +10,7 @@
   const maxDown=65*Math.PI/180;
   function buildBody(){
     const v=[];
-    // Neutral first-person body: abdomen, covered hips, legs and bare toes.
+    // Photo reference: dark shirt at lower edge, shorts and sandals beyond it.
     // Fixed in player space, never translated with the moving park.
     function ellipsoid(x,y,z,rx,ry,rz,color){
       const point=(a,b)=>[x+rx*Math.sin(a)*Math.cos(b),y+ry*Math.cos(a),z+rz*Math.sin(a)*Math.sin(b)];
@@ -21,17 +21,31 @@
         for(const t of [p,q,r,p,r,s])v.push(...t,...color.map(n=>n*shade));
       }
     }
-    const skin=[.79,.59,.43],shorts=[.18,.25,.29];
+    const skin=[.79,.59,.43],shorts=[.20,.27,.34],shirt=[.12,.14,.19],sandal=[.10,.105,.11];
     for(const side of [-1,1]){
-      const x=side*.16;
-      ellipsoid(x,.35,.14,.09,.28,.10,skin);
-      ellipsoid(x,.08,.43,.10,.075,.23,skin);
-      for(let i=0;i<5;i++)ellipsoid(x+side*(i-2)*.035,.075,.63-Math.abs(i-1)*.018,.024,.04,.052,skin);
-      ellipsoid(x,.69,.06,.125,.20,.15,shorts);
+      const x=side*.20;
+      ellipsoid(x,.28,.04,.085,.23,.09,skin);
+      ellipsoid(x,.045,.20,.095,.035,.19,sandal);
+      ellipsoid(x,.09,.22,.085,.055,.16,skin);
+      for(let i=0;i<5;i++)ellipsoid(x+side*(i-2)*.03,.08,.36-Math.abs(i-1)*.012,.020,.03,.035,skin);
+      ellipsoid(x,.14,.25,.095,.018,.035,sandal);
+      ellipsoid(x,.15,.10,.085,.022,.035,sandal);
+      ellipsoid(x,.63,-.015,.14,.23,.15,shorts);
     }
-    ellipsoid(0,.86,0,.235,.14,.13,shorts);
-    ellipsoid(0,1.0,0,.22,.23,.13,skin);
-    ellipsoid(0,1.0,.131,.014,.018,.003,[.42,.29,.22]);
+    // Open-ended shirt surface runs off the lower view, rather than a detached sphere.
+    const rings=[[.79,.26,.20],[.88,.27,.23],[1.02,.25,.24],[1.18,.235,.18],[1.34,.23,.12]];
+    for(let row=0;row<rings.length-1;row++)for(let j=0;j<48;j++){
+      const point=(r,angle)=>{const [y,rx,rz]=rings[r];return [rx*Math.cos(angle),y,-.08+rz*Math.sin(angle)];};
+      const a=j*Math.PI/24,b=(j+1)*Math.PI/24;
+      const p=point(row,a),q=point(row+1,a),r=point(row+1,b),t=point(row,b);
+      const light=.86+.12*Math.sin(a)+.035*Math.sin(a*9+row*2);
+      for(const pos of [p,q,r,p,r,t])v.push(...pos,...shirt.map(n=>n*light));
+    }
+    // Close the upper shirt so the near view cannot see through the torso.
+    for(let j=0;j<48;j++){
+      const a=j*Math.PI/24,b=(j+1)*Math.PI/24;
+      for(const pos of [[0,1.34,-.08],[.23*Math.cos(a),1.34,-.08+.12*Math.sin(a)],[.23*Math.cos(b),1.34,-.08+.12*Math.sin(b)]])v.push(...pos,...shirt);
+    }
     bodyBuffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,bodyBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(v),gl.STATIC_DRAW);bodyCount=v.length/6;
   }
   // The circle is fixed on the path's forward bearing, while the cross follows the head.
@@ -164,14 +178,13 @@
     gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,-1,1,1,-1,1,1]),gl.STATIC_DRAW);
     const a=gl.getAttribLocation(program,'pos');gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);
     scenery=gl.createProgram();
-    gl.attachShader(scenery,shader(gl.VERTEX_SHADER,`attribute vec3 pos,color;uniform vec2 look;uniform float shift,eye,aspect;varying vec3 tint;varying float dist,height;
+    gl.attachShader(scenery,shader(gl.VERTEX_SHADER,`attribute vec3 pos,color;uniform vec2 look;uniform float shift,eye,aspect;varying vec3 tint;varying float dist;
       void main(){float sy=sin(look.x),cy=cos(look.x),sp=sin(look.y),cp=cos(look.y);
         vec3 p=pos-vec3(eye*cy,1.65,shift-eye*sy);
         float x=dot(p,vec3(cy,0.,-sy)),y=dot(p,vec3(-sy*sp,cp,-cy*sp)),z=dot(p,vec3(sy*cp,sp,cy*cp));
-        gl_Position=vec4(x/.66,y*aspect/.66,(z*40.05-4.)/39.95,z);tint=color;dist=length(p.xz);height=pos.y;}`));
-    gl.attachShader(scenery,shader(gl.FRAGMENT_SHADER,`precision mediump float;varying vec3 tint;varying float dist,height;uniform float bodyCut,opacity;
-      void main(){float alpha=opacity*smoothstep(bodyCut-.08,bodyCut+.08,height);if(alpha<.01)discard;
-        gl_FragColor=vec4(mix(tint,vec3(.73,.79,.76),smoothstep(8.,25.,dist)),alpha);}`));
+        gl_Position=vec4(x/.66,y*aspect/.66,(z*40.05-4.)/39.95,z);tint=color;dist=length(p.xz);}`));
+    gl.attachShader(scenery,shader(gl.FRAGMENT_SHADER,`precision mediump float;varying vec3 tint;varying float dist;
+      void main(){gl_FragColor=vec4(mix(tint,vec3(.73,.79,.76),smoothstep(8.,25.,dist)),1.);}`));
     gl.linkProgram(scenery);if(!gl.getProgramParameter(scenery,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(scenery));
     sceneryBuffer=gl.createBuffer();
     buildBody();
@@ -207,21 +220,16 @@
         gl.uniform1f(gl.getUniformLocation(scenery,'shift'),distance-segment*4);
         gl.uniform1f(gl.getUniformLocation(scenery,'aspect'),ew/h);
         gl.uniform1f(gl.getUniformLocation(scenery,'eye'),eye*.032);
-        gl.uniform1f(gl.getUniformLocation(scenery,'bodyCut'),-10);
-        gl.uniform1f(gl.getUniformLocation(scenery,'opacity'),1);
         gl.bindBuffer(gl.ARRAY_BUFFER,sceneryBuffer);
         for(const [name,offset] of [['pos',0],['color',12]]){const a=gl.getAttribLocation(scenery,name);gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,3,gl.FLOAT,false,24,offset);}
         gl.drawArrays(gl.TRIANGLES,0,sceneryCount);
-        const down=-pitch*180/Math.PI;
-        if(down>54){
-          gl.uniform1f(gl.getUniformLocation(scenery,'shift'),0);
-          gl.uniform1f(gl.getUniformLocation(scenery,'bodyCut'),.86-(down-55)*.10);
-          gl.uniform1f(gl.getUniformLocation(scenery,'opacity'),Math.min(1,down-54));
-          gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
-          gl.bindBuffer(gl.ARRAY_BUFFER,bodyBuffer);
-          for(const [name,offset] of [['pos',0],['color',12]]){const a=gl.getAttribLocation(scenery,name);gl.vertexAttribPointer(a,3,gl.FLOAT,false,24,offset);}
-          gl.drawArrays(gl.TRIANGLES,0,bodyCount);gl.disable(gl.BLEND);
-        }
+        // Small forward head movement while looking down reveals the feet past the shirt.
+        // Full opaque geometry is always present; visibility comes from projection/occlusion.
+        const lean=.10*Math.max(0,Math.min(1,(-pitch*180/Math.PI-55)/10));
+        gl.uniform1f(gl.getUniformLocation(scenery,'shift'),lean);
+        gl.bindBuffer(gl.ARRAY_BUFFER,bodyBuffer);
+        for(const [name,offset] of [['pos',0],['color',12]]){const a=gl.getAttribLocation(scenery,name);gl.vertexAttribPointer(a,3,gl.FLOAT,false,24,offset);}
+        gl.drawArrays(gl.TRIANGLES,0,bodyCount);
         const left=eye<0?0:ew;ctx.drawImage(canvas,left,0,ew,h);
         // Direction marker at optical infinity: identical placement in both eyes.
         const t=target(),scale=ew/1.32,cx=left+ew/2,cy=h/2;
