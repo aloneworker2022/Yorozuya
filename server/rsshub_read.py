@@ -178,6 +178,7 @@ def gist_prompt(name: str, topic: str, persona: str, title: str, text: str) -> t
         "標題：文章的標題（照原文）",
         "重點：2～3 句，這篇在講什麼（只寫文章裡有的，不要編）",
         "感想：用「我」寫一句你自己的感想（照你的個性）",
+        "喜歡：1～5 的數字，你有多喜歡這篇（5＝超喜歡、很想拿給他看）",
         "<<<END>>>",
     ])
     user = f"你本來想看跟「{topic}」有關的東西。\n標題：{title}\n內文：\n{text[:TEXT_MAX]}"

@@ -80,6 +80,10 @@
     { id: 'bed_sleep', name: '躺在床上睡覺', pose: 'sleep_curl', place: 'seat', seat: ['bed'], seatKind: 'lie', dur: [150, 300], orderDur: [900, 1800],
       icon: 'zzz', kind: 'sleep', relax: 1, w: .35,
       doing: '躺在床上睡著了', react: '剛被吵醒' },
+    // 2026-11-30 使用者：她看文章（上網）時躺在床上看。跟 lie_phone 一樣要很放鬆（relax 2）；床上的躺位（seatKind 'lie'）
+    { id: 'bed_phone', name: '躺在床上滑手機', pose: 'bed_phone', place: 'seat', seat: ['bed'], seatKind: 'lie', dur: [90, 180],
+      icon: 'phone', kind: 'focus', focus: .8, relax: 2, w: .9,
+      doing: '躺在床上滑手機', react: '正躺在床上滑手機看東西，第一句先像「等一下，我在看東西…好了，幹嘛？」那樣，再理他' },
     // poses：在書桌前會換著做（10～25 秒換一次，伸懶腰短一點）；桌上的委託在做時由 room_desk.js 決定權重
     { id: 'desk_work', name: '坐在書桌前寫東西', pose: 'sit_work', place: 'seat', seat: ['chair'], near: 'desk', dur: [120, 300], orderDur: [900, 1800],
       poses: { sit_work: 2, sit_scribble: .8, sit_think: 1.5, sit_phone: 1.6, sit_stretch: .6 },

@@ -38,6 +38,7 @@ def read_prompt(name: str, topic: str, persona: str = "") -> str:
         "網址：文章的網址",
         "重點：2～3 句，這篇在講什麼",
         "感想：用「我」寫一句你自己的感想（照你的個性）",
+        "喜歡：1～5 的數字，你有多喜歡這篇（5＝超喜歡、很想拿給他看）",
         "<<<END>>>",
     ])
 
@@ -53,6 +54,8 @@ def parse_read(text: str) -> dict | None:
             out[key] = mm.group(1).strip()[:300]
     if not out.get("title") or not (out.get("gist") or out.get("feel")):
         return None
+    mm = re.search(r"喜歡[:：]\s*([1-5])", body)   # 2026-11-30：喜歡程度（4 以上她會拿手機過來分享）
+    out["like"] = int(mm.group(1)) if mm else 0
     if out.get("url") and not re.match(r"https?://", out["url"]):
         out["url"] = ""
     return out
@@ -107,6 +110,7 @@ async def read_from_rsshub(name: str, topic: str, persona: str = "", seen=(), sa
     if got:
         out["gist"] = got.get("gist", "")
         out["feel"] = got.get("feel", "")
+        out["like"] = got.get("like", 0)
     if not out["gist"]:
         out["gist"] = rsshub_read.fallback_gist(art.get("text", ""))
     return out

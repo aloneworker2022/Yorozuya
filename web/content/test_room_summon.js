@@ -237,7 +237,7 @@ import {
   pickTrigger as pickTalkTrigger, triggerWeights as talkTriggerWeights, openerAsk as talkOpenerAsk, fallbackOpener as talkFallbackOpener,
   noteOpened as talkNoteOpened, noteReplied as talkNoteReplied, noteClosed as talkNoteClosed, noteIgnored as talkNoteIgnored, waitExpired as talkWaitExpired,
   talkLabel, TALK_KNOBS, noteWant as talkNoteWant,
-} from "./proactive_talk.js?v=3";
+} from "./proactive_talk.js?v=4";
 import { ensureMind, rememberExperience, rememberHomeReturn, lifeMemoryPromptLines, affairDisclosure } from "./life_memory.js?v=8";
 import { friendRows, applyLifeTraces, recentAffair, FRIEND_STAGES, FRIEND_STAGE_ZH } from "./life_friends.js?v=2";
 import {
@@ -537,9 +537,11 @@ window.RoomActivityContext = () => {
 // ---------------------------------------------------------------- 在家上網看文章（2026-11-25 使用者，§13.0 第 7 項；server/room_read.py）
 // 她在房間滑手機（躺在地上滑手機／蜷在椅子上滑手機）時，叫 RP5 讀一篇照她興趣的文章（有 Hermes 用 Hermes，沒有就看日本新聞標題）。
 // 最多兩小時一次；讀到的記成記憶（上網），聊天 prompt 帶最近那篇（6 小時內）。
-const READ_ACTS = new Set(["lie_phone", "chair_phone"]);
+const READ_ACTS = new Set(["lie_phone", "chair_phone", "bed_phone"]);   // 2026-11-30：加躺在床上看
 const READ_GAP_MS = 2 * 3600e3;
 const READ_FRESH_MS = 6 * 3600e3;
+const READ_SHARE_LIKE = 4;          // 喜歡 ≥4 → 拿手機走過來分享（主動聊天 article）
+const READ_SHARE_MS = 3 * 3600e3;   // 3 小時內沒機會分享就算了
 let roomReadBusy = false;
 async function maybeRoomRead(force = false) {
   const who = girl;
@@ -567,13 +569,16 @@ async function maybeRoomRead(force = false) {
       if (st.status !== "done") continue;
       const res = st.result || {};
       if (!res.ok || girl !== who) { pushDebug(`上網：沒讀成（${res.error || "沒找到"}）`); renderDebug(); return null; }
-      const item = { at: Date.now(), topic: res.topic || topic, title: res.title || "", url: res.url || "", gist: res.gist || "", feel: res.feel || "", via: res.via || via, told: 0 };
+      const item = { at: Date.now(), topic: res.topic || topic, title: res.title || "", url: res.url || "", gist: res.gist || "", feel: res.feel || "", via: res.via || via, told: 0, like: Number(res.like) || 0 };
       who.readLog = [...(Array.isArray(who.readLog) ? who.readLog : []), item].slice(-8);
+      // 2026-11-30 使用者：筆記本記一筆 ○ 事件（點得開原文）；很喜歡（≥4）→ 等一下拿手機走過來給你看
+      try { window.YorozuyaNotebook?.herRead?.({ name: who.name || "她", title: item.title, url: item.url }); } catch { /* 沙盒沒有筆記本 */ }
+      if (item.like >= READ_SHARE_LIKE && talkEligible(who.stage || "stranger")) who.readShare = { url: item.url, title: item.title, at: item.at };
       try {
         if (!who.world || typeof who.world !== "object") who.world = {};   // 剛住進來還沒出過門的室友：記憶也放在 world.mind
         rememberExperience(who, { kind: "browse", text: `我在他房間用手機看了一篇文章「${item.title}」。${item.gist}${item.feel ? `${item.feel}` : ""}`.slice(0, 160), keys: ["上網", item.topic] });
       } catch { /* */ }
-      pushDebug(`上網：讀完「${item.title.slice(0, 30)}」（${VIA_ZH[item.via] || item.via}）`);
+      pushDebug(`上網：讀完「${item.title.slice(0, 30)}」（${VIA_ZH[item.via] || item.via}・喜歡 ${item.like || "?"}${who.readShare ? "・想拿給你看" : ""}）`);
       renderDebug();
       persistRoom();
       return item;
@@ -1193,6 +1198,7 @@ function proactiveTalkTick() {
   }
   if (!busy.notInRoom && !busy.hidden) tickTalk(st, dt);
   if (habitTalkTick(st, busy)) { renderTalkDebug(); return; }
+  if (readShareTick(st, busy)) { renderTalkDebug(); return; }
   startProactiveTalk();
   renderTalkDebug();
 }
@@ -1283,6 +1289,27 @@ function habitSuggestStart(sug) {
   if (!startProactiveTalk("suggest", { force: true, detail: { habitName: sug.name, why: sug.why, from: sug.from, to: sug.to, goal: sug.goal, sug } })) return false;
   H.noteSuggested();
   pushDebug(`習慣：她想建議「${sug.name}」（${sug.why}）`);
+  return true;
+}
+/** 讀到很喜歡的文章（readShare）：不等主動聊天的間隔（守 20 分冷卻），拿手機走過來給你看。回 true＝叫她過來了。 */
+function readShareTick(st, busy, force = false) {
+  const sh = girl?.readShare;
+  if (!sh) return false;
+  const log = Array.isArray(girl.readLog) ? girl.readLog : [];
+  const item = log.find((x) => x && x.at === sh.at) || null;
+  // 太久了、或你們已經聊過這篇：不用特地過來了
+  if (!item || Date.now() - (Number(sh.at) || 0) > READ_SHARE_MS || (item.told || 0) >= 1) { delete girl.readShare; persistRoom(); return false; }
+  if (!force) {
+    if (girlAngryNow(girl)) return false;
+    const g = talkGate({ stage: girl.stage || "stranger", busy, beg: talkBegFlags(), state: { ...st, leftMs: 0 } });
+    if (!g.ok) return false;
+  }
+  const detail = { title: item.title, gist: item.gist, feel: item.feel, url: item.url, topic: item.topic };
+  if (!startProactiveTalk("article", { force: true, detail })) return false;
+  delete girl.readShare;
+  item.told = (item.told || 0) + 1;
+  pushDebug(`上網：拿手機走過來給你看「${String(item.title).slice(0, 24)}」`);
+  persistRoom();
   return true;
 }
 function habitDialogActive() { return !!habitDialog && sheetOpen(); }
@@ -13972,7 +13999,17 @@ document.addEventListener("click", (event) => {
 
 window.RoomCompanion = {
   /** 上網看文章除錯（2026-11-25）：read＝現在叫她讀一篇（不看兩小時冷卻）；log＝讀過的。 */
-  read: { now: () => maybeRoomRead(true), log: () => (girl?.readLog ? [...girl.readLog] : []), lines: () => roomReadPromptLines(girl) },
+  read: {
+    now: () => maybeRoomRead(true), log: () => (girl?.readLog ? [...girl.readLog] : []), lines: () => roomReadPromptLines(girl),
+    /** 除錯：把最近那篇當成很喜歡、馬上拿過來給你看（不看閘門）。 */
+    share: () => {
+      const it = girl?.readLog?.[girl.readLog.length - 1];
+      if (!it) return false;
+      it.told = 0; it.at = Date.now(); girl.readShare = { url: it.url, title: it.title, at: it.at };
+      talkState().pending = null;
+      return readShareTick(talkState(), talkBusyFlags(), true);
+    },
+  },
   /** 調戲態度除錯（2026-11-25）：attitude＝現在摸她會是哪一種；sess＝這一場的計數；prompt＝給 LLM 的態度區塊；open＝打開對話。 */
   tease: {
     attitude: () => (girl ? teaseAttitudeOf(girl) : null),

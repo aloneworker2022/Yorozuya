@@ -13,6 +13,7 @@ REPLY = """好，我找到一篇。
 網址：https://example.com/kyoto
 重點：京都的楓葉這個週末最漂亮。嵐山跟東福寺人會很多。
 感想：我想去看，可是人太多我會煩躁。
+喜歡：4
 <<<END>>>"""
 
 
@@ -40,6 +41,8 @@ def main():
     got = rr.parse_read(REPLY)
     assert got["title"].startswith("京都") and got["url"] == "https://example.com/kyoto"
     assert "楓葉" in got["gist"] and got["feel"].startswith("我")
+    assert got["like"] == 4
+    assert rr.parse_read("<<<READ>>>\n標題：x\n重點：y\n<<<END>>>")["like"] == 0
     assert rr.parse_read("沒有格式") is None
     assert rr.parse_read("<<<READ>>>\n標題：x\n網址：javascript:alert(1)\n重點：y\n<<<END>>>")["url"] == ""
 
@@ -47,7 +50,7 @@ def main():
     assert rr.pick_topic([], [], rnd=lambda: 0.0) in rr.TOPIC_FALLBACK
 
     p = rr.read_prompt("小夜", "楓葉", "傲嬌")
-    assert "楓葉" in p and "<<<READ>>>" in p and "成人" in p and "小夜" in p
+    assert "楓葉" in p and "喜歡：" in p and "<<<READ>>>" in p and "成人" in p and "小夜" in p
 
     fake = FakeHermes()
     out = asyncio.run(rr.read_with_hermes("小夜", "楓葉", "傲嬌", agent=fake))

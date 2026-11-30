@@ -289,10 +289,14 @@ function habitJournalDone() {
 }
 /** 昨天以前沒打勾的習慣待辦：那天的提醒過期了，直接拿掉（不扣錢、不算延）。 */
 function habitSweep() {
+  if (!state || bootFailed) return false;
   const t = dayNum();
   const n = state.quests.length;
   state.quests = state.quests.filter(q => !(q.habit && (q.day ?? t) < t));
-  if (state.quests.length !== n) { dirty = true; try { renderAll(); } catch { /* */ } }
+  if (state.quests.length === n) return false;
+  if (state.bujo?.focusId && !state.quests.some(q => q.id === state.bujo.focusId)) state.bujo.focusId = null;
+  dirty = true; scheduleSave();
+  return true;
 }
 function habitOpenTask(id) { const t = dayNum(); return state.quests.find(q => q.habit === id && (q.day ?? t) <= t) || null; }
 /** 今天的筆記加一筆 • 待辦（同一個習慣今天已有沒做完的就不加）。 */
@@ -338,7 +342,7 @@ window.YorozuyaHabits = {
   due() {
     const hs = habitsState();
     if (!hs) return null;
-    habitSweep();
+    if (habitSweep()) { try { renderAll(); } catch { /* */ } }
     const c = habitClock();
     const d = Habits.dueHabit(hs, { ...c, journalDone: habitJournalDone() });
     if (!d) return null;
@@ -383,6 +387,25 @@ window.YorozuyaHabits = {
   },
   decline(sug) { const hs = habitsState(); if (hs) { Habits.declineSuggestion(hs, sug); dirty = true; scheduleSave(); } },
 };
+// 她在房間上網讀完一篇（2026-11-30 使用者）：今天的筆記記一筆 ○ 事件「🔗網址 她看了〈標題〉 #她看的」，點 🔗 開原文
+// （連結放最前面：筆記一行太長會被截掉後面）。
+// 不給金幣、不佔每天前 10 筆名額；同一個網址不重複記。
+window.YorozuyaNotebook = {
+  herRead({ name = "她", title = "", url = "" } = {}) {
+    if (!state || bootFailed) return false;
+    const t = String(title || "").replace(/\s+/g, " ").trim().slice(0, 80);
+    if (!t) return false;
+    const u = /^https?:\/\/\S+$/.test(String(url || "")) ? String(url) : "";
+    state.bujo ??= {};
+    const items = (state.bujo.items ??= []);
+    if (u && items.some(it => it && it.herRead && it.url === u)) return false;
+    items.push({ id: "bj" + uid(), k: "ev", t: `${u ? u + " " : ""}${String(name).slice(0, 12)}看了〈${t}〉 #她看的`, day: dayNum(), at: Date.now(), herRead: true, url: u });
+    dirty = true; scheduleSave();
+    try { renderBujo(); } catch { /* */ }
+    return true;
+  },
+};
+
 // 熬夜（凌晨 1～5 點還開著）：給她建議「早睡」看的
 setInterval(() => {
   try {
@@ -512,7 +535,8 @@ const BujoApi = {
     },
   },
 };
-function renderBujo() { Bujo.render(); }
+// 每次畫筆記本前先清掉昨天以前沒打勾的習慣待辦（2026-11-30 修：原本只在她要來提醒時才清，換日後會掛著「延了 1 天」）
+function renderBujo() { try { habitSweep(); } catch { /* */ } Bujo.render(); }
 
 /** 腎虧：精液量掉到 −7 以下，自動花 60～140 金看醫生（精液量已由房間拉回 −1）。金幣不夠就變負債，不擋。 */
 /** 玩家精液（房間那份，含時間回復）。房間模組沒載就看本機房間存檔；都沒有當滿的。 */

@@ -24,13 +24,14 @@ const base = { stage: "friend", now: T0, seats: ["chair"] };
 const LIE = ["lie_phone", "prone_kick", "sleep"];
 const sum = (f, ids) => ids.reduce((s, id) => s + f[id], 0);
 
-t("8～10 個地上活動＋4 個座位活動；欄位齊全、時長 1～3 分鐘左右", () => {
+t("8～10 個地上活動＋5 個座位活動；欄位齊全、時長 1～3 分鐘左右", () => {
   // 性飢渴的兩個（squirm／hunger_beg，hunger.js 2026-10-09）只在飢渴時出現，不算在一般活動裡
   const HUNGER_ONLY = ["squirm", "hunger_beg", "approach_talk", "desk_ask", "frame_use"];   // approach_talk／desk_ask／frame_use：直接叫出來，不隨機抽
   const floor = A.ACTIVITIES.filter(a => a.place === "floor" && !HUNGER_ONLY.includes(a.id)), seat = A.ACTIVITIES.filter(a => a.place === "seat");
   assert.ok(floor.length >= 8 && floor.length <= 11, String(floor.length));
   for (const id of HUNGER_ONLY) assert.ok(A.BY_ID[id] && A.BY_ID[id].moodOnly && A.BY_ID[id].w === 0, id);
-  assert.equal(seat.length, 4);   // 椅子 2＋書桌工作＋床上睡（2026-11-01）
+  assert.equal(seat.length, 5);   // 椅子 2＋書桌工作＋床上睡（2026-11-01）＋床上滑手機（2026-11-30）
+  assert.equal(A.BY_ID.bed_phone.seatKind, "lie");
   for (const a of A.ACTIVITIES) {
     assert.ok(D.POSES[a.pose], `${a.id} pose ${a.pose}`);
     assert.ok(a.doing && a.react && a.name, a.id);

@@ -81,11 +81,11 @@ def main():
     # 模型寫重點和感想
     async def say(system, user):
         assert "<<<READ>>>" in system and "新桌遊上市" in user and "三十分鐘" in user
-        return "<<<READ>>>\n標題：新桌遊上市\n重點：一款規則簡單的新桌遊。四個人半小時。\n感想：我想跟他玩！\n<<<END>>>"
+        return "<<<READ>>>\n標題：新桌遊上市\n重點：一款規則簡單的新桌遊。四個人半小時。\n感想：我想跟他玩！\n喜歡：5\n<<<END>>>"
 
     ok = httpx.MockTransport(lambda req: httpx.Response(200, json=FEED))
     got = asyncio.run(rr.read_from_rsshub("小夜", "玩桌遊", "活潑", say=say, transport=ok))
-    assert got["via"] == "rsshub" and got["gist"].startswith("一款") and got["feel"].startswith("我") and got["url"] == "https://a.example/1"
+    assert got["via"] == "rsshub" and got["gist"].startswith("一款") and got["feel"].startswith("我") and got["url"] == "https://a.example/1" and got["like"] == 5
 
     # 模型沒回：內文前段當重點
     async def mute(system, user):

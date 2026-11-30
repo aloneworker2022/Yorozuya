@@ -496,7 +496,7 @@
       hug_knees: { frames: 2, fps: .7 }, crouch: { frames: 2, fps: .6 }, stretch: { frames: 3, fps: 1.6, canvas: 'tall', pingpong: true },
       wall_lean: { frames: 2, fps: .6 }, sway: { frames: 4, fps: 3.2 }, restless: { frames: 4, fps: 2.2 },
       stare: { frames: 2, fps: .9 }, twirl: { frames: 3, fps: 2.4 },
-      lie_phone: { frames: 2, fps: .5, canvas: 'wide' }, prone_kick: { frames: 4, fps: 3, canvas: 'wide' },
+      lie_phone: { frames: 2, fps: .5, canvas: 'wide' }, bed_phone: { frames: 2, fps: .5, canvas: 'wide' }, prone_kick: { frames: 4, fps: 3, canvas: 'wide' },
       sleep_curl: { frames: 2, fps: .35, canvas: 'wide' }, sit_curl: { frames: 2, fps: .45 },
       sit_work: { frames: 4, fps: 2.6 },   // 坐在書桌前寫字（2026-11-01）
       // 書桌前的其他動作（2026-11-01）：她工作時在這幾個之間換（room_activity desk_work.poses）
@@ -816,8 +816,12 @@
         sh.off = [0, 0, 0];
         return { sh, P };
       }
-      if (pose === 'lie_phone') {              // 仰躺滑手機：一腳屈膝、雙手舉著手機
-        sh.xf = { R: rotX(90), t: [0, P.H * .45, 7.2] }; sh.floor = true;
+      if (pose === 'lie_phone' || pose === 'bed_phone') {   // 仰躺滑手機：一腳屈膝、雙手舉著手機
+        // bed_phone（2026-11-30 使用者：看文章時躺在床上看）：同一個姿勢轉 90° 順著床的躺位（跟 sleep_curl 同一條軸、頭朝 -x），墊到床面
+        sh.xf = pose === 'bed_phone'
+          ? { R: mulR(rotZ(-90), rotX(90)), t: [P.H * .5, 0, 7.2 + (opts.seat || 0)] }
+          : { R: rotX(90), t: [0, P.H * .45, 7.2] };
+        sh.floor = true;
         const tor = torso(sh, P, doll, 0, 0, 0, [0, 0, f ? .35 : 0, 0]);
         skirt(sh, P, doll, tor);
         leg(sh, P, -1, [-hip_x, 0, P.hipz], [-kx(), .4, P.knee], [-3.2, -.2, P.ankle], [-.4, .9, 0]);
