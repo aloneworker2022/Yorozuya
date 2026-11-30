@@ -551,11 +551,13 @@ async function maybeRoomRead(force = false) {
     const names = (arr) => (Array.isArray(arr) ? arr : []).map((x) => (typeof x === "string" ? x : x?.name || "")).filter(Boolean).slice(0, 8);
     const resp = await fetch("/api/room/read", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: who.name || "", hobbies: names(who.hobbies), likes: names(who.likes), persona: basePersonality(who) }),
+      // seen：最近讀過的網址（RSSHub 不重挑同一篇，2026-11-30）
+      body: JSON.stringify({ name: who.name || "", hobbies: names(who.hobbies), likes: names(who.likes), persona: basePersonality(who), seen: (Array.isArray(who.readLog) ? who.readLog : []).map((x) => x?.url).filter(Boolean) }),
     });
     if (!resp.ok) return null;
     const { job, topic, via } = await resp.json();
-    pushDebug(`上網：看「${topic}」的文章（${via === "hermes" ? "Hermes" : "新聞標題"}）`);
+    const VIA_ZH = { hermes: "Hermes", rsshub: "RSSHub", news: "新聞標題" };
+    pushDebug(`上網：看「${topic}」的文章（${via === "hermes" ? "Hermes" : "RSSHub，沒開就看新聞標題"}）`);
     renderDebug();
     for (let i = 0; i < 80; i++) {   // 最多約 6～7 分鐘
       await new Promise((r) => setTimeout(r, 5000));
@@ -571,7 +573,7 @@ async function maybeRoomRead(force = false) {
         if (!who.world || typeof who.world !== "object") who.world = {};   // 剛住進來還沒出過門的室友：記憶也放在 world.mind
         rememberExperience(who, { kind: "browse", text: `我在他房間用手機看了一篇文章「${item.title}」。${item.gist}${item.feel ? `${item.feel}` : ""}`.slice(0, 160), keys: ["上網", item.topic] });
       } catch { /* */ }
-      pushDebug(`上網：讀完「${item.title.slice(0, 30)}」`);
+      pushDebug(`上網：讀完「${item.title.slice(0, 30)}」（${VIA_ZH[item.via] || item.via}）`);
       renderDebug();
       persistRoom();
       return item;

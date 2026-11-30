@@ -52,6 +52,21 @@ Token **不進存檔、不進瀏覽器**。伺服器解析順序：
 
 `GET /api/health` 的 `memos`、設定頁「測試 Memos」可看有沒有連上。
 
+### 她在家上網看文章 → RSSHub（選用）
+
+她在房間滑手機時會讀一篇跟她興趣有關的文章，聊天時會提。來源順序：Hermes（`DESK_AGENT=hermes`）→ **RSSHub** → Google 日文新聞標題。
+RSSHub 照她的興趣挑來源（遊戲、書、音樂、星空、運動、設計、電影、科技；對不到就用 Bing 搜尋），抓全文，再讓遊戲設定的聊天模型寫重點和她的一句感想。沒開 RSSHub 就自動跳過。
+
+在 RP5 上：
+
+```bash
+cd deploy/rsshub
+cp env.example .env        # 改 RSSHUB_KEY 成一串亂碼
+docker compose up -d       # 只開在 127.0.0.1:1200
+```
+
+遊戲伺服器的環境變數：`RSSHUB_KEY`（跟 `.env` 同一個）、`RSSHUB_URL`（預設 `http://127.0.0.1:1200`），設好重啟 uvicorn。密碼用 RSSHub 的 `code` 簽名，不會出現在網址裡。大約兩週 `docker compose pull && docker compose up -d` 更新一次。
+
 ### AI 供應商
 
 | 供應商 | 說明 |

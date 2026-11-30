@@ -6379,6 +6379,7 @@ async def room_read_start(body: dict):
     name = str(b.get("name") or "她")[:20]
     topic = str(b.get("topic") or "").strip()[:30] or room_read.pick_topic(b.get("hobbies"), b.get("likes"))
     persona = str(b.get("persona") or "")[:60]
+    seen = [str(u)[:500] for u in (b.get("seen") or []) if isinstance(u, str)][:20]
     jid = f"r{int(time.time() * 1000):x}{len(_READ_JOBS)}"
     job = {"status": "running", "topic": topic, "at": int(time.time() * 1000), "result": None}
     for k in [k for k, v in _READ_JOBS.items() if int(time.time() * 1000) - int(v.get("at") or 0) > 3600_000]:
@@ -6387,13 +6388,15 @@ async def room_read_start(body: dict):
 
     async def go():
         try:
-            job["result"] = await room_read.read_one(name, topic, persona, use_hermes=desk_agent.agent_name() == "hermes")
+            async def say(system: str, user: str) -> str:   # RSSHub 那篇：遊戲設定的聊天模型寫重點和感想
+                return await _life_say(_dd_read_save() or {}, system, user)
+            job["result"] = await room_read.read_one(name, topic, persona, use_hermes=desk_agent.agent_name() == "hermes", seen=seen, say=say)
         except Exception as e:
             job["result"] = {"ok": False, "topic": topic, "error": str(e) or type(e).__name__}
         job["status"] = "done"
 
     asyncio.create_task(go())
-    return {"job": jid, "topic": topic, "via": "hermes" if desk_agent.agent_name() == "hermes" else "news"}
+    return {"job": jid, "topic": topic, "via": "hermes" if desk_agent.agent_name() == "hermes" else "rsshub"}
 
 
 @app.get("/api/room/read/{jid}")

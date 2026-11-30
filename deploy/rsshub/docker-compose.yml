@@ -1,0 +1,27 @@
+# RSSHub（她在房間上網看文章用，2026-11-30）。在 RP5 上：
+#   cd deploy/rsshub && cp env.example .env && 編輯 .env 設密碼 && docker compose up -d
+# 只開在本機 127.0.0.1:1200（遊戲伺服器同一台），不對外。
+# 更新（網站改版路由會壞，大約兩週一次）：docker compose pull && docker compose up -d
+services:
+  rsshub:
+    image: diygod/rsshub:latest
+    container_name: yorozuya-rsshub
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:1200:1200"
+    environment:
+      NODE_ENV: production
+      CACHE_TYPE: redis
+      REDIS_URL: "redis://redis:6379/"
+      CACHE_EXPIRE: "1800"
+      ACCESS_KEY: "${RSSHUB_KEY:-}"
+    depends_on:
+      - redis
+  redis:
+    image: redis:alpine
+    container_name: yorozuya-rsshub-redis
+    restart: unless-stopped
+    volumes:
+      - redis-data:/data
+volumes:
+  redis-data:

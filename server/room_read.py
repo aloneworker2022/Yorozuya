@@ -2,7 +2,8 @@
 
 手機在她做「滑手機」那類房間活動時叫一次（最多兩小時一次）：照她的興趣挑一個主題 →
 有 Hermes（DESK_AGENT=hermes）就叫 Hermes 上網找一篇、打開讀完、寫重點和她的一句感想；
-沒有 Hermes 或失敗 → 用日本新聞搜尋（jp_news）拿一篇的標題當她看到的東西。
+沒有 Hermes 或失敗 → RSSHub（2026-11-30，rsshub_read.py：照興趣挑來源、拿全文、模型寫重點和感想）
+→ 再不行才用日本新聞搜尋（jp_news）拿一篇的標題當她看到的東西。
 結果交回手機：記成她的記憶（上網），聊天時她會提。這裡只放純函式＋呼叫；工作排程在 main.py。
 """
 from __future__ import annotations
@@ -89,15 +90,43 @@ async def read_from_news(topic: str) -> dict | None:
     return {"title": title[:200], "url": "", "gist": "", "feel": "", "source": str(it.get("source") or ""), "via": "news"}
 
 
-async def read_one(name: str, topic: str, persona: str = "", use_hermes: bool = True) -> dict:
-    """讀一篇：先 Hermes，不行退新聞；都不行回 {ok: False}。"""
+async def read_from_rsshub(name: str, topic: str, persona: str = "", seen=(), say=None, transport=None) -> dict | None:
+    """RSSHub 找一篇（含內文）→ say(system, user) 叫模型寫重點＋感想。say 沒給／沒回：內文前段當重點。"""
+    import rsshub_read
+    art = await rsshub_read.find_article(topic, seen=seen, transport=transport)
+    if not art:
+        return None
+    got = None
+    if say and art.get("text"):
+        try:
+            system, user = rsshub_read.gist_prompt(name, topic, persona, art["title"], art["text"])
+            got = parse_read(await say(system, user))
+        except Exception:
+            got = None
+    out = {"title": art["title"], "url": art["url"], "gist": "", "feel": "", "source": art.get("route", ""), "via": "rsshub"}
+    if got:
+        out["gist"] = got.get("gist", "")
+        out["feel"] = got.get("feel", "")
+    if not out["gist"]:
+        out["gist"] = rsshub_read.fallback_gist(art.get("text", ""))
+    return out
+
+
+async def read_one(name: str, topic: str, persona: str = "", use_hermes: bool = True, seen=(), say=None) -> dict:
+    """讀一篇：先 Hermes，不行 RSSHub，再不行日本新聞；都不行回 {ok: False}。
+    seen：她最近讀過的網址（RSSHub 不重複挑）；say(system, user)：遊戲的聊天模型（寫重點和感想）。"""
     got = None
     err = ""
     if use_hermes:
         try:
             got = await read_with_hermes(name, topic, persona)
-        except Exception as e:   # Hermes 沒開、key 不對、逾時：退新聞
+        except Exception as e:   # Hermes 沒開、key 不對、逾時：退 RSSHub／新聞
             err = str(e) or type(e).__name__
+    if not got:
+        try:
+            got = await read_from_rsshub(name, topic, persona, seen=seen, say=say)
+        except Exception as e:
+            err = err or str(e) or type(e).__name__
     if not got:
         try:
             got = await read_from_news(topic)
