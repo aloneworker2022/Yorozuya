@@ -11,7 +11,7 @@ canvas{image-rendering:pixelated;width:min(96vw,960px);aspect-ratio:4/3;backgrou
 <div id="wrap"><canvas id="c" width="320" height="240"></canvas><canvas id="cz" width="640" height="480" style="position:absolute;left:0;top:0;pointer-events:none;background:transparent"></canvas><canvas id="c3" width="640" height="480" style="position:absolute;left:0;top:0;pointer-events:none;display:none"></canvas>
 <div class="pad" id="padL"><span></span><button data-k="KeyW">▲</button><span></span><button data-k="KeyA">◀</button><span></span><button data-k="KeyD">▶</button><span></span><button data-k="KeyS">▼</button><span></span></div>
 <div class="pad" id="padR"><button data-k="KeyQ">⟲</button><button data-k="KeyR">⇡</button><button data-k="KeyE">⟳</button><span></span><button data-k="KeyF">⇣</button><span></span></div></div>
-<div id="lookbar" style="width:min(96vw,960px);display:flex;align-items:center;gap:8px;padding:6px 0;box-sizing:border-box"><span>抬頭</span><input type="range" id="lk" min="-1.3" max="1.875" step="0.005" value="0" style="flex:1;min-width:0"><span>低頭</span><button id="meet">走到她面前</button><button id="b3d">🧊 3D</button><button id="vrb">👓 VR</button></div>
+<div id="lookbar" style="width:min(96vw,960px);display:flex;align-items:center;gap:8px;padding:6px 0;box-sizing:border-box"><span>抬頭</span><input type="range" id="lk" min="-1.3" max="1.875" step="0.005" value="0" style="flex:1;min-width:0"><span>低頭</span><button id="meet">走到她面前</button><button id="b3d">🧊 3D</button><button id="vrb">👓 公園 VR</button></div>
 <div id="vr" style="display:none;position:fixed;inset:0;background:#000;z-index:50;touch-action:none;user-select:none;-webkit-user-select:none"><canvas id="vrc" style="width:100%;height:100%;display:block;image-rendering:pixelated"></canvas><div style="position:absolute;left:50%;top:0;bottom:0;width:2px;margin-left:-1px;background:#222"></div><button id="vrx" style="position:absolute;top:6px;left:50%;transform:translateX(-50%);opacity:.45;font-size:16px;padding:2px 10px">✕</button><div id="vrmsg" style="position:absolute;left:0;right:0;bottom:12px;text-align:center;color:#ccc;font-size:13px;pointer-events:none"></div></div>
 <div id="hud">W/↑ 前進　S/↓ 後退　A 左移　D 右移　←/→ 或 Q/E 轉向　R/F 抬頭/低頭　點畫面鎖定滑鼠轉頭（上下也可看）　手機：左下方向鍵移動、右下 ⟲⟳ 轉向、⇡⇣ 抬頭低頭（或在畫面上左右/上下滑動）　｜
 姿勢 <select id="po"><option value="walk">走路</option><option value="stand">站著不動</option><option value="sit_m">坐地 M 字腿</option><option value="sit_v">坐地 V 字腿</option></select>
@@ -43,6 +43,7 @@ canvas{image-rendering:pixelated;width:min(96vw,960px);aspect-ratio:4/3;backgrou
 <script src="/droom/parts_shade.js?v=3"></script>
 <script src="/droom/eyes_big.js?v=27"></script>
 <script src="/droom/gl3d.js?v=1"></script>
+<script src="/droom/park.js?v=9"></script>
 <script>
 // 房間：內部 6×6 地板（外圈為牆，粉色牆面一段點綴）
 const M=["11111111","10000001","10000001","10000002","10000002","10000001","10000001","11111111"];
@@ -90,7 +91,7 @@ let CLOSE=new URLSearchParams(location.search).has("close"),CLOSE_SD="/droom/she
 //   2026-11-05 三改（使用者：太近一點；切過去太跳、像忽然放大）：改在 0.3 格拍、碰撞點／走到她面前也改 0.3 格（F2F_D0），1:1 顯示不再放大；第 150 列＝地平線。
 let NF=8;   // 上色時一張 sheet 有幾格（面對面 sheet 只有 1 格）
 const F2F_SD="/droom/sheets_f2f/",F2F_T=.5,F2F_D0=.3,F2F_K=2,F2F_CY=150,F2F_PITCH=0,zc=document.getElementById("cz"),zx=zc.getContext("2d");let F2F_NOW=false;
-function sheetFor(d,near){const SD0=typeof near=="string"?near:near?CLOSE_SD:SD,k=["b","s","cu","ar"].map(i=>document.getElementById(i).value).join("_")+"_"+d,hc=document.getElementById("hc").value,nc=document.getElementById("nc").value,bh=document.getElementById("bh").value,fh=document.getElementById("fh").value,cl=document.getElementById("cl").value,cs=document.getElementById("cs").value,cw=document.getElementById("cw").value,pu=document.getElementById("pu").value,lb=document.getElementById("lb").value,pa=document.getElementById("pa").value,lc=document.getElementById("lc").value,ub=document.getElementById("ub").value,bf=document.getElementById("bf").value,ns=document.getElementById("ns").value,mo=document.getElementById("mo").value,ey=document.getElementById("ey").value,ec=document.getElementById("ec").value,lpc=document.getElementById("lpc").value,bw=document.getElementById("bw").value,ck=(near?near+"|":"")+bw+lpc+ey+ec+"|"+mo+"|"+ns+"|"+bf+"|"+ub+"|"+k+"|"+hc+"|"+nc+"|"+bh+"|"+fh+"|"+cl+"|"+cs+"|"+cw+"|"+pu+"|"+lb+"|"+pa+"|"+lc;
+function sheetFor(d,near,outfit={}){const SD0=typeof near=="string"?near:near?CLOSE_SD:SD,k=["b","s","cu","ar"].map(i=>document.getElementById(i).value).join("_")+"_"+d,hc=document.getElementById("hc").value,nc=document.getElementById("nc").value,bh=document.getElementById("bh").value,fh=document.getElementById("fh").value,cl=outfit.cl??document.getElementById("cl").value,cs=document.getElementById("cs").value,cw=document.getElementById("cw").value,pu=outfit.pu??document.getElementById("pu").value,lb=outfit.lb??document.getElementById("lb").value,pa=outfit.pa??document.getElementById("pa").value,lc=document.getElementById("lc").value,ub=document.getElementById("ub").value,bf=document.getElementById("bf").value,ns=document.getElementById("ns").value,mo=document.getElementById("mo").value,ey=outfit.ey??document.getElementById("ey").value,ec=document.getElementById("ec").value,lpc=document.getElementById("lpc").value,bw=document.getElementById("bw").value,ck=(near?near+"|":"")+bw+lpc+ey+ec+"|"+mo+"|"+ns+"|"+bf+"|"+ub+"|"+k+"|"+hc+"|"+nc+"|"+bh+"|"+fh+"|"+cl+"|"+cs+"|"+cw+"|"+pu+"|"+lb+"|"+pa+"|"+lc;
  if(!cache[ck]){const b=k.split("_")[0],urls=[SD0+k+".png",SD0+"hair/"+b+"_back_"+bh+"_"+d+".png",SD0+"hair/"+b+"_front_"+fh+"_"+d+".png"];const q=k.split("_"),BO=cl=="bra"||(ub!="none"&&cl!="none"),SP=SD0+"sup/"+q[0]+"_sup_"+q[2]+"_";if(BO)urls[0]=SP+q[3]+"_"+d+".png";   // pt78u 穿胸罩→托高身體 sheets/sup/
   urls.push(BO?SD0+"sup/cloth/"+q[0]+"_sup_"+q[2]+"_bra_"+d+".png":"");urls.push(cl=="none"||cl=="bra"?"":BO?SD0+"sup/cloth/"+q[0]+"_sup_"+q[2]+"_"+CLF(cl,cw)+"_"+d+".png":SD0+"cloth/"+q[0]+"_"+q[1]+"_"+q[2]+"_"+CLF(cl,cw)+"_"+d+".png");
   for(const g of [["labia",lb],["pubic",pu],["pants",pa]])urls.push(g[1]=="none"?"":SD0+"groin/"+b+"_"+g[0]+"_"+g[1]+"_"+d+".png");
@@ -264,6 +265,7 @@ function ai(dt){if(pose()!="walk"){G.moving=false;G.ph=0;return}   // 坐著／�
  else if((G.wait-=dt)<0){for(let i=0;i<20;i++){const x=1.5+Math.random()*(W-3),y=1.5+Math.random()*(H-3);if(!wall(x,y)){G.tx=x;G.ty=y;G.moving=true;break}}}}
 let last=performance.now();
 function frame(t){const dt=Math.min(.05,(t-last)/1000);last=t;
+ if(VR_ON){DroomPark.update(dt);renderVR();requestAnimationFrame(frame);return}
  const sp=2.2*dt,ca=Math.cos(P.a),sa=Math.sin(P.a);let f=0,s=0;
  if(keys.KeyW||keys.ArrowUp)f++;if(keys.KeyS||keys.ArrowDown)f--;if(keys.KeyD)s++;if(keys.KeyA)s--;
  if(keys.KeyR||keys.PageUp)P.p+=1.2*dt;if(keys.KeyF||keys.PageDown)P.p-=1.2*dt;clampP();
@@ -271,7 +273,7 @@ function frame(t){const dt=Math.min(.05,(t-last)/1000);last=t;
  tryMove(P,(ca*f-sa*s)*sp,(sa*f+ca*s)*sp);
  // 不讓玩家穿過妹子
  const gx=P.x-G.x,gy=P.y-G.y,gd=Math.hypot(gx,gy);if(gd<F2F_D0){P.x=G.x+gx/gd*F2F_D0;P.y=G.y+gy/gd*F2F_D0}   // 2026-11-05 碰撞點 0.4→0.3 格（＝面對面拍的距離）
- if(VR_ON)vrHead();ai(dt);VR_ON?renderVR():GL_ON?render3D([0,0,640,480],0,girl3D()):render();requestAnimationFrame(frame)}
+ ai(dt);GL_ON?render3D([0,0,640,480],0,girl3D()):render();requestAnimationFrame(frame)}
 // 視角高度（牆高=1；0.5 為原本的低視角）
 const EYE=0.95;
 // 上下視角：y-shearing，地平線 HZ 隨 pitch 上下移動（P.p>0 抬頭）
@@ -456,35 +458,27 @@ function girl3D(){const dx=Math.cos(P.a),dy=Math.sin(P.a),vx=G.x-P.x,vy=G.y-P.y,
  const s=1.15/(126*(HD?2:1)),gy=(sit?78:126)*(HD?2:1),w=fw*s,a=G.ph/8*Math.PI*2,bob=G.bw*1.15*.022*Math.abs(Math.sin(a)),sway=G.bw*w*.035*Math.sin(a),L=dist||1,W0=im.width;
  return[{kind:"bill",c:im,x:G.x-vy/L*sway,y:G.y+vx/L*sway,w,z0:(gy-fh)*s-bob,z1:gy*s-bob,u0:fr*fw/W0,u1:(fr+1)*fw/W0,v0:0,v1:1}]}
 function render3D(vp,eo,gs){const ca=Math.cos(P.a),sa=Math.sin(P.a);Droom3D.draw({x:P.x-sa*eo,y:P.y+ca*eo,z:EYE3,yaw:P.a,pitch:Math.atan(.8*P.p),tanH:.66,aspect:4/3,vp},gs)}
-// 2026-11-04 手機 VR（使用者：做成手機網頁 VR，可以放進 Google VR 眼鏡／Cardboard）：
-//   左右分屏＝左右眼各畫一次（玩家往左右各移 VR_IPD/2 格，約 6 公分；面對面疊層 #cz 也一起畫），每眼 4:3 置中、兩側裁掉；不做鏡片變形。
-//   轉頭：deviceorientation 算手機背面朝向（R＝Rz(α)Rx(β)Ry(γ)·(0,0,−1)）→ 方位角改 P.a、仰角改 P.p（tan 仰角＝0.8·P.p），進 VR 那一刻的朝向當正前方。
-//   按住畫面＝往前走（Cardboard 的按鈕就是點螢幕）；✕ 離開。iOS 要按鈕授權陀螺儀；陀螺儀要 https（或 localhost）。
-//   App（android-app 8.3＋）裡改用殼的旋轉感測器：YoroAndroid.startHeadTracking() → window.yoroHead(h, p)（http 區網也能用；網頁 deviceorientation 只在 https 才有）。
-const VR_DOWN=Math.PI/4;let VR_ON=false,VR_O=null,VR_D=null,VR_H0=null,VR_A0=0;const YA=window.YoroAndroid;window.yoroHead=(h,p)=>{VR_D={h,p}};const VR_IPD=.04,vrEl=document.getElementById("vr"),vrc=document.getElementById("vrc"),vrx=vrc.getContext("2d");
-addEventListener("deviceorientation",e=>{if(e.alpha==null&&e.beta==null)return;VR_O=[e.alpha||0,e.beta||0,e.gamma||0]});
+// 公園 VR：沿用 App／瀏覽器頭部感測；平視正前方才走，偏頭即停。
+let VR_ON=false,VR_O=null;const YA=window.YoroAndroid;
+window.yoroHead=(h,p)=>{if(VR_ON)DroomPark.head(h,p)};
+const vrEl=document.getElementById("vr"),vrc=document.getElementById("vrc"),vrx=vrc.getContext("2d");
+addEventListener("deviceorientation",e=>{if(e.alpha==null||e.beta==null||e.gamma==null)return;VR_O=[e.alpha,e.beta,e.gamma];if(VR_ON&&!YA){const d=vrDir();DroomPark.head(d.h,d.p)}});
 function vrDir(){const[a,b,g]=VR_O.map(v=>v*Math.PI/180),sa=Math.sin(a),ca=Math.cos(a),sb=Math.sin(b),cb=Math.cos(b),sg=Math.sin(g),cg=Math.cos(g);
  const x=-sg*ca-cg*sb*sa,y=-sg*sa+cg*sb*ca,z=-cg*cb;return{h:Math.atan2(x,y),p:Math.asin(Math.max(-1,Math.min(1,z)))}}   // 手機背面朝哪：h 方位（順時針）、p 仰角
-function vrHead(){if(!VR_D&&!VR_O)return;const d=VR_D||vrDir();if(VR_H0==null){VR_H0=d.h;VR_A0=P.a}
- P.a=VR_A0+(d.h-VR_H0);P.p=Math.tan(Math.max(-VR_DOWN,Math.min(1.45,d.p)))/.8;clampP()}   // 2026-11-05 使用者：VR 低頭最多 45°（Cardboard 只能靠脖子彎；這個畫法低頭是整張往上推，再低會怪）
 function renderVR(){const dpr=Math.min(2,devicePixelRatio||1),W=Math.round(vrc.clientWidth*dpr),H=Math.round(vrc.clientHeight*dpr);if(vrc.width!==W||vrc.height!==H){vrc.width=W;vrc.height=H}
- vrx.fillStyle="#000";vrx.fillRect(0,0,W,H);vrx.imageSmoothingEnabled=false;const hw=W/2,dh=H,dw=dh*4/3,ox=P.x,oy=P.y,rx=-Math.sin(P.a),ry=Math.cos(P.a);
- if(GL_ON){const gs=girl3D();for(const e of[-1,1]){render3D([0,0,640,480],e*VR_IPD/2,gs);const x0=e<0?0:hw;vrx.save();vrx.beginPath();vrx.rect(x0,0,hw,H);vrx.clip();vrx.drawImage(GL_C,x0+hw/2-dw/2,0,dw,dh);vrx.restore()}return}   // 2026-11-05 真 3D：每眼各畫一次（她的弧面以兩眼中間為中心）
- for(const e of[-1,1]){P.x=ox+rx*e*VR_IPD/2;P.y=oy+ry*e*VR_IPD/2;render();const x0=e<0?0:hw;vrx.save();vrx.beginPath();vrx.rect(x0,0,hw,H);vrx.clip();
-  const dx=x0+hw/2-dw/2;vrx.drawImage(cv,dx,0,dw,dh);if(F2F_NOW)vrx.drawImage(zc,dx,0,dw,dh);vrx.restore()}
- P.x=ox;P.y=oy}
-async function vrStart(){try{if(typeof DeviceOrientationEvent!="undefined"&&DeviceOrientationEvent.requestPermission)await DeviceOrientationEvent.requestPermission()}catch(e){}
- vrEl.style.display="block";VR_ON=true;VR_H0=null;VR_D=null;let note="";
+ DroomPark.draw(vrx,W,H);}
+async function vrStart(){if(!DroomPark.init()){alert("公園 VR 需要支援 WebGL 的手機");return}DroomPark.reset();try{if(typeof DeviceOrientationEvent!="undefined"&&DeviceOrientationEvent.requestPermission)await DeviceOrientationEvent.requestPermission()}catch(e){}
+ vrEl.style.display="block";VR_ON=true;VR_O=null;for(const k in keys)keys[k]=0;let note="";
  if(YA){let ok=false;try{ok=YA.startHeadTracking?YA.startHeadTracking():false}catch(e){}try{YA.setLandscape&&YA.setLandscape(true);YA.setKeepScreenOn&&YA.setKeepScreenOn(true)}catch(e){}   // App：殼負責轉橫向、全螢幕、追頭
   if(!YA.startHeadTracking)note="（App 太舊，請到設定下載新版手機 App 才能轉頭）";else if(!ok)note="（這支手機沒有旋轉感測器）"}
  else{try{await vrEl.requestFullscreen?.()}catch(e){}try{await screen.orientation?.lock?.("landscape")}catch(e){}if(!isSecureContext)note="（不是 https，瀏覽器不給陀螺儀；請用手機 App 開）"}
- const m=document.getElementById("vrmsg");m.textContent=note+"手機橫放進 VR 眼鏡・轉頭看四周・按住畫面往前走";setTimeout(()=>m.textContent="",note?8000:4000)}
+ const m=document.getElementById("vrmsg");m.textContent=note+"公園步道・將中央十字對準圓圈前進・移出圓圈即停";setTimeout(()=>m.textContent="",note?8000:4000)}
 function vrStop(){VR_ON=false;keys.KeyW=0;vrEl.style.display="none";if(YA){try{YA.stopHeadTracking&&YA.stopHeadTracking();YA.setLandscape&&YA.setLandscape(false);YA.setKeepScreenOn&&YA.setKeepScreenOn(false)}catch(e){}}
  try{screen.orientation?.unlock?.()}catch(e){}if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})}
 document.getElementById("vrb").addEventListener("click",vrStart);
 document.getElementById("vrx").addEventListener("pointerdown",e=>{e.stopPropagation();vrStop()});
-vrEl.addEventListener("pointerdown",e=>{if(e.target.id!="vrx")keys.KeyW=1});for(const ev of["pointerup","pointercancel","pointerleave"])vrEl.addEventListener(ev,()=>keys.KeyW=0);
 document.addEventListener("fullscreenchange",()=>{if(!document.fullscreenElement&&VR_ON&&vrEl.requestFullscreen)vrStop()});
+DroomPark.setCompanion(()=>({image:sheetFor("left",false,{cl:"tee",pa:"lace_thong",pu:"none",lb:"none",ey:"none"}),frameWidth:FW,groundRow:126*(HD?2:1)}));
 requestAnimationFrame(frame);
 // 2026-11-04 使用者：畫面下面一條拉桿，靠近的人可以上下拉看全身。拉桿＝視線上下（左抬頭、右低頭，值＝−P.p）；「走到她面前」＝開近景、她站著不動、玩家放在她正面 0.4 格平視。
 (function(){const lk=document.getElementById("lk");let drag=false;
