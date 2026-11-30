@@ -3,9 +3,37 @@
 (function () {
   const canvas = document.createElement('canvas');
   let gl, program, scenery, sceneryBuffer, groundBuffer, sceneryCount=0, segment=null;
+  let bodyBuffer,bodyCount=0;
   let distance = 0, heading = null, yaw = 0, pitch = 0, stamp = -Infinity, walking=false;
   let seed=Math.random()*10000;
   const limit = 2 * Math.PI / 180;
+  const maxDown=65*Math.PI/180;
+  function buildBody(){
+    const v=[];
+    // Neutral first-person body: abdomen, covered hips, legs and bare toes.
+    // Fixed in player space, never translated with the moving park.
+    function ellipsoid(x,y,z,rx,ry,rz,color){
+      const point=(a,b)=>[x+rx*Math.sin(a)*Math.cos(b),y+ry*Math.cos(a),z+rz*Math.sin(a)*Math.sin(b)];
+      for(let i=0;i<12;i++)for(let j=0;j<20;j++){
+        const a=i*Math.PI/12,b=j*Math.PI/10;
+        const p=point(a,b),q=point(a+Math.PI/12,b),r=point(a+Math.PI/12,b+Math.PI/10),s=point(a,b+Math.PI/10);
+        const shade=.78+.22*Math.max(0,Math.cos(a)*.7+Math.sin(a)*Math.sin(b)*.3);
+        for(const t of [p,q,r,p,r,s])v.push(...t,...color.map(n=>n*shade));
+      }
+    }
+    const skin=[.79,.59,.43],shorts=[.18,.25,.29];
+    for(const side of [-1,1]){
+      const x=side*.16;
+      ellipsoid(x,.35,.14,.09,.28,.10,skin);
+      ellipsoid(x,.08,.43,.10,.075,.23,skin);
+      for(let i=0;i<5;i++)ellipsoid(x+side*(i-2)*.035,.075,.63-Math.abs(i-1)*.018,.024,.04,.052,skin);
+      ellipsoid(x,.69,.06,.125,.20,.15,shorts);
+    }
+    ellipsoid(0,.86,0,.235,.14,.13,shorts);
+    ellipsoid(0,1.0,0,.22,.23,.13,skin);
+    ellipsoid(0,1.0,.131,.014,.018,.003,[.42,.29,.22]);
+    bodyBuffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,bodyBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(v),gl.STATIC_DRAW);bodyCount=v.length/6;
+  }
   // The circle is fixed on the path's forward bearing, while the cross follows the head.
   function target(){
     const z=Math.cos(yaw)*Math.cos(pitch);
@@ -49,7 +77,7 @@
     ctx.textAlign='center';ctx.textBaseline='middle';ctx.font=`${12*unit}px system-ui`;
     ctx.fillText(`轉頭 ${label(yawDeg,'左','右')}  ｜  ${label(pitchDeg,'低頭','抬頭')}`,cx,h*.2);
     ctx.font=`${10*unit}px system-ui`;
-    ctx.fillText(heading===null?'等待頭部感測':'左右 0°＝進入方向 · 上下 0°＝平視',cx,h*.82);
+    ctx.fillText(heading===null?'等待頭部感測':pitch<=-maxDown?'已達低頭上限 65°':'左右 0°＝進入方向 · 低頭上限 65°',cx,h*.82);
     ctx.restore();
   }
   function buildScenery(base){
@@ -136,15 +164,17 @@
     gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,-1,1,1,-1,1,1]),gl.STATIC_DRAW);
     const a=gl.getAttribLocation(program,'pos');gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);
     scenery=gl.createProgram();
-    gl.attachShader(scenery,shader(gl.VERTEX_SHADER,`attribute vec3 pos,color;uniform vec2 look;uniform float shift,eye,aspect;varying vec3 tint;varying float dist;
+    gl.attachShader(scenery,shader(gl.VERTEX_SHADER,`attribute vec3 pos,color;uniform vec2 look;uniform float shift,eye,aspect;varying vec3 tint;varying float dist,height;
       void main(){float sy=sin(look.x),cy=cos(look.x),sp=sin(look.y),cp=cos(look.y);
         vec3 p=pos-vec3(eye*cy,1.65,shift-eye*sy);
         float x=dot(p,vec3(cy,0.,-sy)),y=dot(p,vec3(-sy*sp,cp,-cy*sp)),z=dot(p,vec3(sy*cp,sp,cy*cp));
-        gl_Position=vec4(x/.66,y*aspect/.66,(z*40.05-4.)/39.95,z);tint=color;dist=length(p.xz);}`));
-    gl.attachShader(scenery,shader(gl.FRAGMENT_SHADER,`precision mediump float;varying vec3 tint;varying float dist;
-      void main(){gl_FragColor=vec4(mix(tint,vec3(.73,.79,.76),smoothstep(8.,25.,dist)),1.);}`));
+        gl_Position=vec4(x/.66,y*aspect/.66,(z*40.05-4.)/39.95,z);tint=color;dist=length(p.xz);height=pos.y;}`));
+    gl.attachShader(scenery,shader(gl.FRAGMENT_SHADER,`precision mediump float;varying vec3 tint;varying float dist,height;uniform float bodyCut,opacity;
+      void main(){float alpha=opacity*smoothstep(bodyCut-.08,bodyCut+.08,height);if(alpha<.01)discard;
+        gl_FragColor=vec4(mix(tint,vec3(.73,.79,.76),smoothstep(8.,25.,dist)),alpha);}`));
     gl.linkProgram(scenery);if(!gl.getProgramParameter(scenery,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(scenery));
     sceneryBuffer=gl.createBuffer();
+    buildBody();
     return true;
   }
   window.DroomPark = {
@@ -153,7 +183,7 @@
     head(h,p,now=performance.now()){
       if(!Number.isFinite(h)||!Number.isFinite(p))return;
       if(heading===null)heading=h;
-      yaw=Math.atan2(Math.sin(h-heading),Math.cos(h-heading));pitch=p;stamp=now;
+      yaw=Math.atan2(Math.sin(h-heading),Math.cos(h-heading));pitch=Math.max(-maxDown,Math.min(Math.PI/2,p));stamp=now;
     },
     update(dt,now=performance.now()){
       walking=!document.hidden&&now-stamp<350&&aligned();
@@ -177,9 +207,21 @@
         gl.uniform1f(gl.getUniformLocation(scenery,'shift'),distance-segment*4);
         gl.uniform1f(gl.getUniformLocation(scenery,'aspect'),ew/h);
         gl.uniform1f(gl.getUniformLocation(scenery,'eye'),eye*.032);
+        gl.uniform1f(gl.getUniformLocation(scenery,'bodyCut'),-10);
+        gl.uniform1f(gl.getUniformLocation(scenery,'opacity'),1);
         gl.bindBuffer(gl.ARRAY_BUFFER,sceneryBuffer);
         for(const [name,offset] of [['pos',0],['color',12]]){const a=gl.getAttribLocation(scenery,name);gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,3,gl.FLOAT,false,24,offset);}
         gl.drawArrays(gl.TRIANGLES,0,sceneryCount);
+        const down=-pitch*180/Math.PI;
+        if(down>54){
+          gl.uniform1f(gl.getUniformLocation(scenery,'shift'),0);
+          gl.uniform1f(gl.getUniformLocation(scenery,'bodyCut'),.86-(down-55)*.10);
+          gl.uniform1f(gl.getUniformLocation(scenery,'opacity'),Math.min(1,down-54));
+          gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+          gl.bindBuffer(gl.ARRAY_BUFFER,bodyBuffer);
+          for(const [name,offset] of [['pos',0],['color',12]]){const a=gl.getAttribLocation(scenery,name);gl.vertexAttribPointer(a,3,gl.FLOAT,false,24,offset);}
+          gl.drawArrays(gl.TRIANGLES,0,bodyCount);gl.disable(gl.BLEND);
+        }
         const left=eye<0?0:ew;ctx.drawImage(canvas,left,0,ew,h);
         // Direction marker at optical infinity: identical placement in both eyes.
         const t=target(),scale=ew/1.32,cx=left+ew/2,cy=h/2;
