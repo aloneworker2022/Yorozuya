@@ -34,9 +34,11 @@
       ellipsoid(x,.63,-.015,.14,.23,.15,shorts);
     }
     // Open-ended shirt surface runs off the lower view, rather than a detached sphere.
-    const rings=[[.79,.26,.20],[.88,.27,.23],[1.02,.25,.24],[1.18,.235,.18],[1.34,.23,.12]];
+    const rings=[[.79,.26,.15],[.88,.27,.16],[1.02,.25,.16],[1.18,.235,.14],[1.34,.23,.105]];
+    // Broad, shallow front instead of a round central bulge; constant at every pitch.
+    const front=a=>{const s=Math.sin(a);return s>0?Math.pow(s,.4):s;};
     for(let row=0;row<rings.length-1;row++)for(let j=0;j<48;j++){
-      const point=(r,angle)=>{const [y,rx,rz]=rings[r];return [rx*Math.cos(angle),y,-.08+rz*Math.sin(angle)];};
+      const point=(r,angle)=>{const [y,rx,rz]=rings[r];return [rx*Math.cos(angle),y,-.08+rz*front(angle)];};
       const a=j*Math.PI/24,b=(j+1)*Math.PI/24;
       const p=point(row,a),q=point(row+1,a),r=point(row+1,b),t=point(row,b);
       const light=.86+.12*Math.sin(a)+.035*Math.sin(a*9+row*2);
@@ -45,7 +47,7 @@
     // Close the upper shirt so the near view cannot see through the torso.
     for(let j=0;j<48;j++){
       const a=j*Math.PI/24,b=(j+1)*Math.PI/24;
-      for(const pos of [[0,1.34,-.08],[.23*Math.cos(a),1.34,-.08+.12*Math.sin(a)],[.23*Math.cos(b),1.34,-.08+.12*Math.sin(b)]])v.push(...pos,...shirt);
+      for(const pos of [[0,1.34,-.08],[.23*Math.cos(a),1.34,-.08+.105*front(a)],[.23*Math.cos(b),1.34,-.08+.105*front(b)]])v.push(...pos,...shirt);
     }
     bodyBuffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,bodyBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(v),gl.STATIC_DRAW);bodyCount=v.length/6;
   }
