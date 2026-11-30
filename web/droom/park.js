@@ -4,10 +4,39 @@
   const canvas = document.createElement('canvas');
   let gl, program, scenery, sceneryBuffer, groundBuffer, sceneryCount=0, segment=null;
   let bodyBuffer,bodyCount=0;
+  let companionProgram,companionBuffer,companionTexture,companionImage=null,companionSource=null;
   let distance = 0, heading = null, yaw = 0, pitch = 0, stamp = -Infinity, walking=false;
   let seed=Math.random()*10000;
   const limit = 2 * Math.PI / 180;
   const maxDown=65*Math.PI/180;
+  const companionPosition={x:.85,z:.35};
+  function drawCompanion(eye,aspect){
+    const g=companionSource?.();
+    if(!g?.image?.complete||!g.image.naturalWidth||g.image.bad)return;
+    gl.useProgram(companionProgram);
+    gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,companionTexture);
+    if(companionImage!==g.image){
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,g.image);companionImage=g.image;
+    }
+    const frame=walking?Math.floor(distance/.65*8)%8:0;
+    // Sheet includes transparent headroom: scale the visible figure to about 1.65m.
+    const s=2.05/g.groundRow,w=g.frameWidth*s,top=g.groundRow*s,bottom=(g.groundRow-g.image.height)*s;
+    const {x,z}=companionPosition,L=Math.hypot(x,z),rx=z/L,rz=-x/L;
+    const a=[x-rx*w/2,z-rz*w/2],b=[x+rx*w/2,z+rz*w/2];
+    const u0=frame*g.frameWidth/g.image.width,u1=(frame+1)*g.frameWidth/g.image.width,v=[];
+    for(const [p,y,u,t] of [[a,bottom,u0,1],[b,bottom,u1,1],[b,top,u1,0],[a,bottom,u0,1],[b,top,u1,0],[a,top,u0,0]])v.push(p[0],y,p[1],u,t);
+    gl.bindBuffer(gl.ARRAY_BUFFER,companionBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(v),gl.DYNAMIC_DRAW);
+    // Previous mesh attributes must not read past this six-vertex sprite buffer.
+    for(let i=0;i<gl.getParameter(gl.MAX_VERTEX_ATTRIBS);i++)gl.disableVertexAttribArray(i);
+    for(const [name,size,offset] of [['pos',3,0],['uv',2,12]]){const a=gl.getAttribLocation(companionProgram,name);gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,size,gl.FLOAT,false,20,offset);}
+    gl.uniform2f(gl.getUniformLocation(companionProgram,'look'),yaw,pitch);
+    gl.uniform1f(gl.getUniformLocation(companionProgram,'eye'),eye*.032);
+    gl.uniform1f(gl.getUniformLocation(companionProgram,'aspect'),aspect);
+    gl.uniform1i(gl.getUniformLocation(companionProgram,'image'),0);
+    gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+    gl.drawArrays(gl.TRIANGLES,0,6);gl.disable(gl.BLEND);
+  }
   function buildBody(){
     const v=[];
     // Body centred below the eyes; ankles under hips, toes extend only from the feet.
@@ -191,10 +220,22 @@
     gl.linkProgram(scenery);if(!gl.getProgramParameter(scenery,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(scenery));
     sceneryBuffer=gl.createBuffer();
     buildBody();
+    companionProgram=gl.createProgram();
+    gl.attachShader(companionProgram,shader(gl.VERTEX_SHADER,`attribute vec3 pos;attribute vec2 uv;uniform vec2 look;uniform float eye,aspect;varying vec2 tex;
+      void main(){float sy=sin(look.x),cy=cos(look.x),sp=sin(look.y),cp=cos(look.y);
+        vec3 p=pos-vec3(eye*cy,1.65,-eye*sy);
+        float x=dot(p,vec3(cy,0.,-sy)),y=dot(p,vec3(-sy*sp,cp,-cy*sp)),z=dot(p,vec3(sy*cp,sp,cy*cp));
+        gl_Position=vec4(x/.66,y*aspect/.66,(z*40.05-4.)/39.95,z);tex=uv;}`));
+    gl.attachShader(companionProgram,shader(gl.FRAGMENT_SHADER,`precision mediump float;uniform sampler2D image;varying vec2 tex;
+      void main(){vec4 c=texture2D(image,tex);if(c.a<.05)discard;gl_FragColor=c;}`));
+    gl.linkProgram(companionProgram);if(!gl.getProgramParameter(companionProgram,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(companionProgram));
+    companionBuffer=gl.createBuffer();companionTexture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,companionTexture);
+    for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.NEAREST],[gl.TEXTURE_MAG_FILTER,gl.NEAREST],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);
     return true;
   }
   window.DroomPark = {
     init,
+    setCompanion(source){companionSource=source;},
     reset(){distance=0;heading=null;yaw=0;pitch=0;stamp=-Infinity;walking=false;segment=null;seed=Math.random()*10000;},
     head(h,p,now=performance.now()){
       if(!Number.isFinite(h)||!Number.isFinite(p))return;
@@ -232,6 +273,7 @@
         gl.bindBuffer(gl.ARRAY_BUFFER,bodyBuffer);
         for(const [name,offset] of [['pos',0],['color',12]]){const a=gl.getAttribLocation(scenery,name);gl.vertexAttribPointer(a,3,gl.FLOAT,false,24,offset);}
         gl.drawArrays(gl.TRIANGLES,0,bodyCount);
+        drawCompanion(eye,ew/h);
         const left=eye<0?0:ew;ctx.drawImage(canvas,left,0,ew,h);
         // Direction marker at optical infinity: identical placement in both eyes.
         const t=target(),scale=ew/1.32,cx=left+ew/2,cy=h/2;
@@ -242,6 +284,6 @@
         drawAngles(ctx,left,ew,h);
       }
     },
-    state(){return {distance,yaw,pitch,walking};}
+    state(){return {distance,yaw,pitch,walking,companion:{...companionPosition,frame:walking?Math.floor(distance/.65*8)%8:0,ready:!!companionImage}};}
   };
 })();

@@ -43,7 +43,7 @@ canvas{image-rendering:pixelated;width:min(96vw,960px);aspect-ratio:4/3;backgrou
 <script src="/droom/parts_shade.js?v=3"></script>
 <script src="/droom/eyes_big.js?v=27"></script>
 <script src="/droom/gl3d.js?v=1"></script>
-<script src="/droom/park.js?v=8"></script>
+<script src="/droom/park.js?v=9"></script>
 <script>
 // 房間：內部 6×6 地板（外圈為牆，粉色牆面一段點綴）
 const M=["11111111","10000001","10000001","10000002","10000002","10000001","10000001","11111111"];
@@ -91,7 +91,7 @@ let CLOSE=new URLSearchParams(location.search).has("close"),CLOSE_SD="/droom/she
 //   2026-11-05 三改（使用者：太近一點；切過去太跳、像忽然放大）：改在 0.3 格拍、碰撞點／走到她面前也改 0.3 格（F2F_D0），1:1 顯示不再放大；第 150 列＝地平線。
 let NF=8;   // 上色時一張 sheet 有幾格（面對面 sheet 只有 1 格）
 const F2F_SD="/droom/sheets_f2f/",F2F_T=.5,F2F_D0=.3,F2F_K=2,F2F_CY=150,F2F_PITCH=0,zc=document.getElementById("cz"),zx=zc.getContext("2d");let F2F_NOW=false;
-function sheetFor(d,near){const SD0=typeof near=="string"?near:near?CLOSE_SD:SD,k=["b","s","cu","ar"].map(i=>document.getElementById(i).value).join("_")+"_"+d,hc=document.getElementById("hc").value,nc=document.getElementById("nc").value,bh=document.getElementById("bh").value,fh=document.getElementById("fh").value,cl=document.getElementById("cl").value,cs=document.getElementById("cs").value,cw=document.getElementById("cw").value,pu=document.getElementById("pu").value,lb=document.getElementById("lb").value,pa=document.getElementById("pa").value,lc=document.getElementById("lc").value,ub=document.getElementById("ub").value,bf=document.getElementById("bf").value,ns=document.getElementById("ns").value,mo=document.getElementById("mo").value,ey=document.getElementById("ey").value,ec=document.getElementById("ec").value,lpc=document.getElementById("lpc").value,bw=document.getElementById("bw").value,ck=(near?near+"|":"")+bw+lpc+ey+ec+"|"+mo+"|"+ns+"|"+bf+"|"+ub+"|"+k+"|"+hc+"|"+nc+"|"+bh+"|"+fh+"|"+cl+"|"+cs+"|"+cw+"|"+pu+"|"+lb+"|"+pa+"|"+lc;
+function sheetFor(d,near,outfit={}){const SD0=typeof near=="string"?near:near?CLOSE_SD:SD,k=["b","s","cu","ar"].map(i=>document.getElementById(i).value).join("_")+"_"+d,hc=document.getElementById("hc").value,nc=document.getElementById("nc").value,bh=document.getElementById("bh").value,fh=document.getElementById("fh").value,cl=outfit.cl??document.getElementById("cl").value,cs=document.getElementById("cs").value,cw=document.getElementById("cw").value,pu=outfit.pu??document.getElementById("pu").value,lb=outfit.lb??document.getElementById("lb").value,pa=outfit.pa??document.getElementById("pa").value,lc=document.getElementById("lc").value,ub=document.getElementById("ub").value,bf=document.getElementById("bf").value,ns=document.getElementById("ns").value,mo=document.getElementById("mo").value,ey=outfit.ey??document.getElementById("ey").value,ec=document.getElementById("ec").value,lpc=document.getElementById("lpc").value,bw=document.getElementById("bw").value,ck=(near?near+"|":"")+bw+lpc+ey+ec+"|"+mo+"|"+ns+"|"+bf+"|"+ub+"|"+k+"|"+hc+"|"+nc+"|"+bh+"|"+fh+"|"+cl+"|"+cs+"|"+cw+"|"+pu+"|"+lb+"|"+pa+"|"+lc;
  if(!cache[ck]){const b=k.split("_")[0],urls=[SD0+k+".png",SD0+"hair/"+b+"_back_"+bh+"_"+d+".png",SD0+"hair/"+b+"_front_"+fh+"_"+d+".png"];const q=k.split("_"),BO=cl=="bra"||(ub!="none"&&cl!="none"),SP=SD0+"sup/"+q[0]+"_sup_"+q[2]+"_";if(BO)urls[0]=SP+q[3]+"_"+d+".png";   // pt78u 穿胸罩→托高身體 sheets/sup/
   urls.push(BO?SD0+"sup/cloth/"+q[0]+"_sup_"+q[2]+"_bra_"+d+".png":"");urls.push(cl=="none"||cl=="bra"?"":BO?SD0+"sup/cloth/"+q[0]+"_sup_"+q[2]+"_"+CLF(cl,cw)+"_"+d+".png":SD0+"cloth/"+q[0]+"_"+q[1]+"_"+q[2]+"_"+CLF(cl,cw)+"_"+d+".png");
   for(const g of [["labia",lb],["pubic",pu],["pants",pa]])urls.push(g[1]=="none"?"":SD0+"groin/"+b+"_"+g[0]+"_"+g[1]+"_"+d+".png");
@@ -478,6 +478,7 @@ function vrStop(){VR_ON=false;keys.KeyW=0;vrEl.style.display="none";if(YA){try{Y
 document.getElementById("vrb").addEventListener("click",vrStart);
 document.getElementById("vrx").addEventListener("pointerdown",e=>{e.stopPropagation();vrStop()});
 document.addEventListener("fullscreenchange",()=>{if(!document.fullscreenElement&&VR_ON&&vrEl.requestFullscreen)vrStop()});
+DroomPark.setCompanion(()=>({image:sheetFor("left",false,{cl:"tee",pa:"lace_thong",pu:"none",lb:"none",ey:"none"}),frameWidth:FW,groundRow:126*(HD?2:1)}));
 requestAnimationFrame(frame);
 // 2026-11-04 使用者：畫面下面一條拉桿，靠近的人可以上下拉看全身。拉桿＝視線上下（左抬頭、右低頭，值＝−P.p）；「走到她面前」＝開近景、她站著不動、玩家放在她正面 0.4 格平視。
 (function(){const lk=document.getElementById("lk");let drag=false;
