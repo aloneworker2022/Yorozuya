@@ -163,12 +163,12 @@ body.home-v2 .home-stage.companion .home-now { display: flex; }
 body.home-v2 .home-now .sig { width: 20px; text-align: center; }
 body.home-v2 .home-now .meta { font-size: var(--f12); color: var(--paper-mute); }
 
-/* ---- 筆記本：方格紙（16px 一格、一行兩格、左邊紅線），底下疊著的頁緣，換頁＝整頁往上翻 ---- */
+/* ---- 筆記本：方格紙（16px 一格、一行兩格、左邊紅線），底下疊著的頁緣，換頁＝直接換（不翻） ---- */
 body.home-v2 .home-journal {
   flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column;
   background: var(--desk-bg); padding: 10px max(10px, env(safe-area-inset-right)) 8px max(10px, env(safe-area-inset-left));
 }
-body.home-v2 .bj-book { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; perspective: 900px; }
+body.home-v2 .bj-book { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 body.home-v2 .bj-pages {
   position: relative; flex: 1; min-height: 0; background: var(--paper);
   box-shadow: 0 2px 0 var(--edge1), 0 4px 0 var(--edge2), 0 6px 0 var(--edge3), 0 8px 0 #0004;
@@ -178,14 +178,9 @@ body.home-v2 .bj-page {
   background-image: linear-gradient(to right, transparent 22px, var(--margin) 22px 23px, transparent 23px), linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
   background-size: 100% 100%, var(--cell) var(--cell), var(--cell) var(--cell); background-position: 0 0, 0 2px, 6px 0;
   background-attachment: local;
-  transform-origin: top center; backface-visibility: hidden; -webkit-backface-visibility: hidden;
   scrollbar-width: thin;
 }
 body.home-v2 .bj-page[hidden] { display: none; }
-body.home-v2 .bj-page.flip { z-index: 2; animation: bjFlipUp .55s cubic-bezier(.4, .1, .3, 1) forwards; box-shadow: 0 10px 18px #0005; pointer-events: none; }
-body.home-v2 .bj-page.flipBack { z-index: 2; animation: bjFlipDown .55s cubic-bezier(.4, .1, .3, 1) forwards; pointer-events: none; }
-@keyframes bjFlipUp { 0% { transform: rotateX(0); } 100% { transform: rotateX(118deg); opacity: 0; } }
-@keyframes bjFlipDown { 0% { transform: rotateX(118deg); opacity: 0; } 100% { transform: rotateX(0); opacity: 1; } }
 body.home-v2 .bj-nav { position: relative; z-index: 4; display: flex; gap: 2px; justify-content: flex-end; margin: 4px 2px 0; }
 body.home-v2 .bj-nav button { background: var(--bj-line); border: none; color: var(--bj-mute); font-size: var(--f12); padding: 3px 8px; cursor: pointer; border-radius: 0 0 3px 3px; }
 body.home-v2 .bj-nav button[aria-current="true"] { background: var(--paper); color: var(--paper-ink); }
@@ -324,7 +319,6 @@ body.home-v2 button:focus-visible { outline: 2px solid var(--accent2); outline-o
 @media (prefers-reduced-motion: reduce) {
   body.home-v2 #main-room-stage, body.home-v2 #main-room-stage #room { transition: none; }
   body.home-v2 .bj-coin { display: none; }
-  body.home-v2 .bj-page.flip, body.home-v2 .bj-page.flipBack { animation-duration: .01s; }
 }
 /* 紙上的字要清楚：拿掉霓虹發光、邊緣暗角（2026-11-27） */
 body.home-v2::after { display: none; }

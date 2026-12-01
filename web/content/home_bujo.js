@@ -13,7 +13,6 @@ const WARM = new Set(["close_friend", "girlfriend", "passionate", "lover", "wife
 
 let api = null;
 let curPage = "today";
-let flipping = false;
 let tagFilter = "";
 let diaryOff = 0;          // 日誌頁：0＝今天，負的＝往前第幾篇
 let mode = "focus";        // 打開一律專注模式（2026-11-27 使用者），不記上次
@@ -461,27 +460,14 @@ function paintDiaryFoot() {
   $("bj-dstreak").textContent = st.rewarded ? `連寫 ${st.count} 天　+${st.gold} ⟡（今天領了）` : st.prev ? `已經連寫 ${st.prev} 天，今天寫滿 +${st.next} ⟡` : `今天寫滿 +${st.next} ⟡`;
 }
 
-// ---------------------------------------------------------------- 換頁（整頁往上翻）
+// ---------------------------------------------------------------- 換頁（直接換，不做往上翻的動畫：2026-12-01 使用者說上翻效果不好）
 function flipTo(name) {
-  if (flipping || name === curPage) return;
+  if (name === curPage) return;
   const box = $("bj-pages");
   const from = box.querySelector(`.bj-page[data-page="${curPage}"]`), to = box.querySelector(`.bj-page[data-page="${name}"]`);
-  const fwd = PAGES.indexOf(name) > PAGES.indexOf(curPage);
-  flipping = true;
   if (name === "diary") diaryOff = 0;
   renderPage(name);
-  if (fwd) {
-    const ghost = from.cloneNode(true);
-    ghost.removeAttribute("id");
-    ghost.querySelectorAll("[id]").forEach((n) => n.removeAttribute("id"));
-    ghost.classList.add("flip");
-    box.appendChild(ghost);
-    from.hidden = true; to.hidden = false; to.scrollTop = 0;
-    setTimeout(() => { ghost.remove(); flipping = false; }, 560);
-  } else {
-    to.hidden = false; to.classList.add("flipBack");
-    setTimeout(() => { to.classList.remove("flipBack"); from.hidden = true; flipping = false; }, 560);
-  }
+  from.hidden = true; to.hidden = false; to.scrollTop = 0;
   curPage = name;
   document.querySelectorAll("#bj-nav button").forEach((b) => b.setAttribute("aria-current", String(b.dataset.p === name)));
 }
