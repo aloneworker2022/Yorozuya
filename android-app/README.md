@@ -22,7 +22,7 @@ uvicorn main:app --host 0.0.0.0 --port 8000   # 一定要 0.0.0.0，127.0.0.1 �
 - 手機和電腦要在**同一個網路**（同一個 Wi‑Fi / 區網），網址填電腦的區網 IP，例：`http://192.168.1.20:8000`
   （Linux：`hostname -I`；Windows：`ipconfig`；macOS：`ipconfig getifaddr en0`）。
 - 出門在外：電腦和手機都裝 **Tailscale**，填 `http://100.x.y.z:8000` 或 MagicDNS 名稱
-  `http://my-pc.tailnet-xxxx.ts.net:8000`。不要把 8000 直接開到公網（沒有登入保護）。
+  `http://my-pc.tailnet-xxxx.ts.net:8000`。不要把 8000 直接開到公網（2026-12-01 起有密碼＋錯三次鎖 IP，但走 http 沒加密）。WebView 會記住登入的 cookie。
 - 防火牆要放行該 port（例：`sudo ufw allow 8000/tcp`）。
 - 網址要指到伺服器**根目錄**（不能是 `http://host/yorozuya/` 這種子路徑，前端的 `/api` 是絕對路徑）。
 

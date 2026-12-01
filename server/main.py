@@ -29,6 +29,7 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+import auth
 import comfy
 import cutout
 import daydream as ddream
@@ -203,6 +204,10 @@ async def _revalidate_frontend(request, call_next):
         resp.headers["Cache-Control"] = "no-store"
         resp.headers["Pragma"] = "no-cache"
     return resp
+
+
+# 2026-12-01 密碼登入＋錯三次鎖 IP（server/auth.py）。最後註冊＝最外層：被鎖／沒登入的請求不往下走。
+auth.install(app, ROOT)
 
 
 def db() -> sqlite3.Connection:

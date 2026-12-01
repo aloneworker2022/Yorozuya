@@ -1,7 +1,7 @@
 // 網路優先、離線才退回快取;/api/ 不攔(存檔永遠即時)。
 // 重點:向伺服器要「完整回應」(no-store 的新 Request,不帶條件標頭),
 // 避免拿到空的 304 就丟給頁面 → 造成 app.js/模組載入到空內容而整個炸掉。
-const CACHE = "yorozuya-v819";
+const CACHE = "yorozuya-v820";
 const VISIT = "yoro-visit-pics";
 
 self.addEventListener("install", () => self.skipWaiting());
@@ -14,6 +14,7 @@ self.addEventListener("fetch", e => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.pathname.startsWith("/api/") || url.pathname.startsWith("/frames/")) return;   // 相框網頁不快取
   if (url.pathname.endsWith(".apk") || url.pathname === "/download") return;
+  if (url.pathname.startsWith("/auth/")) return;   // 登入／設定密碼
   e.respondWith((async () => {
     try {
       const visit = await caches.open(VISIT);
@@ -23,6 +24,8 @@ self.addEventListener("fetch", e => {
     try {
       // 用不帶條件標頭的全新請求(cache:no-store)→ 伺服器一定回完整 200,不會是空的 304
       const r = await fetch(new Request(e.request.url, { cache: "no-store", credentials: "same-origin" }));
+      // 沒登入／被鎖：伺服器回登入頁或 401/403（帶 X-Yorozuya-Auth）→ 原樣交給頁面，不快取、不拿舊快取墊
+      if (r && r.headers.get("X-Yorozuya-Auth")) return r;
       if (r && r.ok) {
         const copy = r.clone();
         caches.open(CACHE).then(c => c.put(e.request, copy)).catch(() => {});

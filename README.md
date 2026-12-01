@@ -31,6 +31,24 @@ cd server && uvicorn main:app --host 0.0.0.0 --port 8000
 
 開瀏覽器進 `http://<RP5>:8000/`。存檔在 `data/game.db`(SQLite),生成圖像放 `assets/`。
 
+### 密碼（2026-12-01）
+
+- 第一次打開網頁（還沒有密碼）只會看到「設定密碼」，設好（至少 4 個字）就直接登入；之後每台裝置都要輸入密碼。登入一次記 400 天（每次打開會續期）。
+- **同一個 IP 連續錯 3 次 → 鎖住**，那個 IP 整個網站都打不開。解鎖要 SSH 上 RP5：
+
+  ```bash
+  cd ~/Yorozuya            # 專案資料夾
+  vi data/auth/locked_ips.txt
+  # 刪掉那個 IP 那一行（游標移過去按 dd），:wq 存檔
+  ```
+
+  不用重啟 uvicorn，手機重新整理就能再試（又有 3 次）。想手動封某個 IP，也可以在這個檔加一行。
+- 忘記密碼：`rm data/auth/password.json`，重新整理就回到「設定密碼」；舊密碼的登入全部失效。
+- 檔案都在 `data/auth/`（`AUTH_DIR` 可改）：`password.json`（scrypt 雜湊）、`locked_ips.txt`、`sessions.json`。
+- 不用登入的路徑：`/auth/*`、`/sw.js`、`/manifest.json`、`/icons/*`、`/frames/*`（相框網頁，網址有亂數）。
+- 放在 nginx／Tailscale serve 等反向代理後面時，所有人的 IP 都會變 127.0.0.1——要設 `AUTH_TRUST_PROXY=1` 改看 `X-Forwarded-For`（直接連 8000 不要設，那個標頭可以偽造）。
+- 桌面「發現」小工具（`discover.apk`）沒有 cookie，送出會拿到 401（顯示「伺服器 401」）。
+
 ### 日誌連寫 → 金幣 + 本機 Memos
 
 委託板左側紅色「日誌」頁籤。遊戲日（睡眠結束為日界）連續寫滿 **12 字**：
