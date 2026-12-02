@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>眨眼測試器（半身立繪 5 格）</title>
+<style>
+  :root { --bg:#16131a; --card:#221d27; --ink:#eee6f2; --dim:#a99bb3; --acc:#e86fa8; --line:#3a3242; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 system-ui, "Noto Sans TC", sans-serif; }
+  header { padding:.7em 1em; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; align-items:baseline; gap:.5em; }
+  header h1 { font-size:1.05em; margin:0; }
+  header small { color:var(--dim); }
+  main { max-width:760px; margin:0 auto; padding:.8em; display:grid; gap:.8em; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:.8em; }
+  section h2 { font-size:.95em; margin:0 0 .6em; color:var(--acc); }
+  .row { display:flex; flex-wrap:wrap; gap:.5em; align-items:center; margin:.4em 0; }
+  button, .file { background:#352c3d; color:var(--ink); border:1px solid #4d4257; border-radius:8px; padding:.45em .8em; font:inherit; cursor:pointer; }
+  button.pri { background:var(--acc); border-color:var(--acc); color:#1b1020; font-weight:600; }
+  button:disabled { opacity:.4; }
+  .file input { display:none; }
+  input[type=number] { width:4.6em; background:#15121a; color:var(--ink); border:1px solid #4d4257; border-radius:6px; padding:.3em; font:inherit; }
+  input[type=range] { flex:1; min-width:10em; accent-color:var(--acc); }
+  label { color:var(--dim); font-size:.92em; }
+  #stageWrap { display:flex; justify-content:center; border-radius:10px; overflow:hidden; }
+  #stage { max-width:100%; max-height:62vh; display:block; }
+  .bg-dark { background:#0d0b10; }
+  .bg-light { background:#f2eef4; }
+  .bg-check { background:repeating-conic-gradient(#888 0 25%, #bbb 0 50%) 0 0/20px 20px; }
+  #status { color:var(--dim); font-size:.9em; min-height:1.4em; }
+  #strip { display:grid; grid-template-columns:repeat(5, 1fr); gap:.4em; }
+  .slot { border:2px solid var(--line); border-radius:8px; padding:.25em; text-align:center; font-size:.8em; color:var(--dim); cursor:pointer; }
+  .slot.sel { border-color:var(--acc); }
+  .slot.playing { box-shadow:0 0 0 2px #fff6 inset; }
+  .slot canvas { width:100%; aspect-ratio:3/4; object-fit:contain; display:block; background:#0d0b10; border-radius:4px; }
+  .slot input { width:100%; margin-top:.25em; }
+  video { width:100%; max-height:40vh; background:#000; border-radius:8px; }
+  .hide { display:none !important; }
+  .tabs { display:flex; gap:.4em; flex-wrap:wrap; }
+  .tabs button.on { background:var(--acc); color:#1b1020; border-color:var(--acc); }
+  pre { background:#15121a; padding:.6em; border-radius:8px; overflow:auto; font-size:.8em; }
+</style>
+</head>
+<body>
+<header><h1>眨眼測試器・半身立繪 5 格</h1><small>Wan 2.2 影片 → 挑 5 格 → 預覽 → 匯出 sheet</small></header>
+<main>
+
+  <!-- 預覽 -->
+  <section>
+    <h2>預覽</h2>
+    <div id="stageWrap" class="bg-dark"><canvas id="stage" width="480" height="640"></canvas></div>
+    <div class="row">
+      <button class="pri" id="btnBlink">眨一下</button>
+      <button id="btnAuto">自動眨眼：開</button>
+      <button id="btnSlow">慢動作：關</button>
+      <button id="btnBg">背景：深</button>
+    </div>
+    <div id="status">還沒有圖。先按下面「示範」，或載入影片／sheet／5 張圖。</div>
+  </section>
+
+  <!-- 5 格 -->
+  <section>
+    <h2>5 格（點一格＝選它；下面數字＝這格停幾毫秒）</h2>
+    <div id="strip"></div>
+    <div class="row">
+      <label>播放順序</label>
+      <select id="order">
+        <option value="seq">1→2→3→4→5（影片原樣：睜→閉→睜）</option>
+        <option value="pingpong">1→2→3→2→1（只用前 3 格：睜／半／閉）</option>
+      </select>
+    </div>
+    <div class="row">
+      <label>平常停在第</label><input type="number" id="rest" min="1" max="5" value="1"><label>格</label>
+      <label>・間隔</label><input type="number" id="gapMin" min="0.3" step="0.1" value="2"><label>～</label><input type="number" id="gapMax" min="0.3" step="0.1" value="5"><label>秒</label>
+      <label>・連眨機率</label><input type="number" id="dbl" min="0" max="100" value="15"><label>%</label>
+    </div>
+    <div class="row">
+      <button id="btnPreset">眨眼預設時間</button>
+      <button id="btnExport" disabled>下載 sheet PNG（5×1）</button>
+      <button id="btnJson" disabled>顯示設定 JSON</button>
+    </div>
+    <pre id="json" class="hide"></pre>
+  </section>
+
+  <!-- 來源 -->
+  <section>
+    <h2>來源</h2>
+    <div class="tabs">
+      <button data-tab="video" class="on">影片（mp4）</button>
+      <button data-tab="sheet">Sheet 圖</button>
+      <button data-tab="files">5 張圖</button>
+      <button data-tab="demo">示範</button>
+    </div>
+
+    <div data-pane="video">
+      <div class="row"><label class="file">選影片<input type="file" id="fVideo" accept="video/*"></label><label>影片 fps</label><input type="number" id="fps" value="16" min="1" max="60"></div>
+      <video id="vid" playsinline muted preload="auto" class="hide"></video>
+      <div class="row hide" id="vidCtl">
+        <button id="vPrev">◀ 一幀</button>
+        <input type="range" id="vSeek" min="0" max="1000" value="0">
+        <button id="vNext">一幀 ▶</button>
+      </div>
+      <div class="row hide" id="vidCtl2">
+        <span id="vTime">0.000s</span>
+        <button id="vToSlot">放進選取的格</button>
+        <button id="vIn">設起點</button><button id="vOut">設終點</button>
+        <button id="vSpread">起點～終點均分 5 格</button>
+      </div>
+      <div class="row hide" id="vidCtl3"><label id="vRange">起點 0s・終點 —</label></div>
+    </div>
+
+    <div data-pane="sheet" class="hide">
+      <div class="row"><label class="file">選 sheet 圖<input type="file" id="fSheet" accept="image/*"></label>
+        <label>欄</label><input type="number" id="cols" value="5" min="1" max="16"><label>列</label><input type="number" id="rows" value="1" min="1" max="16">
+      </div>
+      <div class="row"><label>由左到右、由上到下切，取前 5 格。</label></div>
+    </div>
+
+    <div data-pane="files" class="hide">
+      <div class="row"><label class="file">選 5 張圖（可多選）<input type="file" id="fFiles" accept="image/*" multiple></label></div>
+      <div class="row"><label>依檔名排序放進第 1～5 格。</label></div>
+    </div>
+
+    <div data-pane="demo" class="hide">
+      <div class="row"><button id="btnDemo">產生示範臉（5 格：睜→半→閉→半→睜）</button></div>
+    </div>
+  </section>
+
+</main>
+<script>
+(() => {
+  'use strict';
+  const N = 5;
+  const LS = 'yoro_test_blink_v1';
+  const $ = id => document.getElementById(id);
+  const stage = $('stage'), sctx = stage.getContext('2d');
+  /** frames[i] = { canvas, ms, note } 或 null */
+  const frames = Array.from({ length: N }, () => null);
+  const PRESET_MS = [40, 40, 70, 50, 60];   // 閉眼快、張眼稍慢；整個眨眼約 0.26 秒
+  let sel = 0, auto = true, slow = false, bgIdx = 0;
+  let playing = false, showIdx = 0, timer = 0;
+  const BGS = [['bg-dark', '深'], ['bg-light', '淺'], ['bg-check', '格子']];
+
+  // ---------- 設定存取 ----------
+  function saveCfg() {
+    const cfg = { ms: frames.map((f, i) => f ? f.ms : msOf(i)), order: $('order').value, rest: $('rest').value,
+      gapMin: $('gapMin').value, gapMax: $('gapMax').value, dbl: $('dbl').value, fps: $('fps').value };
+    try { localStorage.setItem(LS, JSON.stringify(cfg)); } catch {}
+  }
+  let savedMs = PRESET_MS.slice();
+  try {
+    const c = JSON.parse(localStorage.getItem(LS) || 'null');
+    if (c) {
+      if (Array.isArray(c.ms) && c.ms.length === N) savedMs = c.ms.map(Number);
+      for (const k of ['order', 'rest', 'gapMin', 'gapMax', 'dbl', 'fps']) if (c[k] != null) $(k).value = c[k];
+    }
+  } catch {}
+  const msOf = i => Math.max(10, Number(document.querySelector(`#ms${i}`)?.value) || savedMs[i] || 50);
+
+  // ---------- 5 格 UI ----------
+  const strip = $('strip');
+  for (let i = 0; i < N; i++) {
+    const d = document.createElement('div');
+    d.className = 'slot'; d.dataset.i = i;
+    d.innerHTML = `<div>第 ${i + 1} 格<br><span id="note${i}"></span></div><canvas id="th${i}" width="90" height="120"></canvas><input type="number" id="ms${i}" min="10" step="10" value="${savedMs[i]}"> `;
+    d.addEventListener('click', e => { if (e.target.tagName !== 'INPUT') { sel = i; refreshStrip(); if (!playing) draw(i); } });
+    strip.appendChild(d);
+    d.querySelector('input').addEventListener('change', () => { if (frames[i]) frames[i].ms = msOf(i); saveCfg(); });
+  }
+  function refreshStrip() {
+    for (let i = 0; i < N; i++) {
+      const el = strip.children[i];
+      el.classList.toggle('sel', i === sel);
+      el.classList.toggle('playing', playing && i === showIdx);
+      const th = $('th' + i), tc = th.getContext('2d');
+      tc.clearRect(0, 0, th.width, th.height);
+      if (frames[i]) fit(tc, frames[i].canvas, th.width, th.height);
+      $('note' + i).textContent = frames[i]?.note || '';
+    }
+    const ready = frames.every(Boolean);
+    $('btnExport').disabled = !ready; $('btnJson').disabled = !ready;
+  }
+  function fit(ctx, src, W, H) {
+    const s = Math.min(W / src.width, H / src.height), w = src.width * s, h = src.height * s;
+    ctx.drawImage(src, (W - w) / 2, (H - h) / 2, w, h);
+  }
+  function setFrame(i, canvas, note = '') {
+    frames[i] = { canvas, ms: msOf(i), note };
+    if (i === 0 || !frames.some((f, k) => f && k !== i)) { stage.width = canvas.width; stage.height = canvas.height; }
+    refreshStrip();
+    if (!playing) draw(restIdx());
+    status();
+  }
+  function draw(i) {
+    showIdx = i;
+    sctx.clearRect(0, 0, stage.width, stage.height);
+    const f = frames[i];
+    if (f) fit(sctx, f.canvas, stage.width, stage.height);
+    for (let k = 0; k < N; k++) strip.children[k].classList.toggle('playing', playing && k === i);
+  }
+  function status(msg) {
+    const n = frames.filter(Boolean).length;
+    $('status').textContent = msg || (n < N ? `已放 ${n}/5 格。` : `5 格都有了（${stage.width}×${stage.height}）。${auto ? '自動眨眼中。' : ''}`);
+  }
+
+  // ---------- 播放 ----------
+  const restIdx = () => Math.min(N - 1, Math.max(0, (Number($('rest').value) || 1) - 1));
+  function sequence() {
+    return $('order').value === 'pingpong' ? [0, 1, 2, 1, 0] : [0, 1, 2, 3, 4];
+  }
+  function blink(times = 1) {
+    if (!frames.every(Boolean)) { status('5 格還沒放滿，不能播。'); return; }
+    clearTimeout(timer);
+    playing = true;
+    let seq = sequence();
+    for (let t = 1; t < times; t++) seq = seq.concat(sequence().slice(1));
+    let k = 0;
+    const step = () => {
+      if (k >= seq.length) { playing = false; draw(restIdx()); scheduleAuto(); return; }
+      const i = seq[k++];
+      draw(i);
+      timer = setTimeout(step, frames[i].ms * (slow ? 8 : 1));
+    };
+    step();
+  }
+  function scheduleAuto() {
+    clearTimeout(timer);
+    if (!auto || !frames.every(Boolean)) return;
+    const a = Number($('gapMin').value) || 2, b = Math.max(a, Number($('gapMax').value) || 5);
+    const wait = (a + Math.random() * (b - a)) * 1000;
+    timer = setTimeout(() => blink(Math.random() * 100 < (Number($('dbl').value) || 0) ? 2 : 1), wait);
+  }
+
+  $('btnBlink').onclick = () => blink(1);
+  $('btnAuto').onclick = () => { auto = !auto; $('btnAuto').textContent = `自動眨眼：${auto ? '開' : '關'}`; if (!playing) scheduleAuto(); status(); };
+  $('btnSlow').onclick = () => { slow = !slow; $('btnSlow').textContent = `慢動作：${slow ? '開（×8）' : '關'}`; };
+  $('btnBg').onclick = () => {
+    $('stageWrap').classList.remove(BGS[bgIdx][0]); bgIdx = (bgIdx + 1) % BGS.length;
+    $('stageWrap').classList.add(BGS[bgIdx][0]); $('btnBg').textContent = `背景：${BGS[bgIdx][1]}`;
+  };
+  $('btnPreset').onclick = () => { PRESET_MS.forEach((v, i) => { $('ms' + i).value = v; if (frames[i]) frames[i].ms = v; }); saveCfg(); };
+  for (const id of ['order', 'rest', 'gapMin', 'gapMax', 'dbl', 'fps']) $(id).addEventListener('change', () => { saveCfg(); if (!playing) { draw(restIdx()); scheduleAuto(); } });
+
+  // ---------- 匯出 ----------
+  $('btnExport').onclick = () => {
+    const w = stage.width, h = stage.height, c = document.createElement('canvas');
+    c.width = w * N; c.height = h;
+    const ctx = c.getContext('2d');
+    frames.forEach((f, i) => { ctx.save(); ctx.beginPath(); ctx.rect(i * w, 0, w, h); ctx.clip(); ctx.translate(i * w, 0); fit(ctx, f.canvas, w, h); ctx.restore(); });
+    c.toBlob(b => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(b); a.download = `blink_sheet_${w}x${h}x${N}.png`; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    }, 'image/png');
+  };
+  $('btnJson').onclick = () => {
+    const j = { kind: 'blink', frames: N, layout: '5x1', frameW: stage.width, frameH: stage.height,
+      ms: frames.map(f => f.ms), order: sequence(), rest: restIdx(),
+      gapSec: [Number($('gapMin').value), Number($('gapMax').value)], doubleBlinkPct: Number($('dbl').value) };
+    $('json').textContent = JSON.stringify(j, null, 2); $('json').classList.toggle('hide');
+  };
+
+  // ---------- 來源分頁 ----------
+  document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+    document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
+    document.querySelectorAll('[data-pane]').forEach(p => p.classList.toggle('hide', p.dataset.pane !== b.dataset.tab));
+  });
+
+  // ---------- 影片 ----------
+  const vid = $('vid');
+  let inT = 0, outT = null;
+  const fps = () => Math.max(1, Number($('fps').value) || 16);
+  $('fVideo').onchange = e => {
+    const f = e.target.files[0]; if (!f) return;
+    vid.src = URL.createObjectURL(f);
+    vid.classList.remove('hide');
+    ['vidCtl', 'vidCtl2', 'vidCtl3'].forEach(id => $(id).classList.remove('hide'));
+    status('影片載入中…');
+  };
+  vid.addEventListener('loadedmetadata', () => {
+    inT = 0; outT = vid.duration; showRange(); status(`影片 ${vid.duration.toFixed(2)} 秒、${vid.videoWidth}×${vid.videoHeight}。拖到眼睛要閉的那段，用「放進選取的格」或「均分」。`);
+  });
+  function seek(t) {
+    return new Promise(res => {
+      t = Math.min(Math.max(0, t), Math.max(0, (vid.duration || 0) - 0.001));
+      if (Math.abs(vid.currentTime - t) < 1e-4) { res(); return; }
+      vid.addEventListener('seeked', () => res(), { once: true });
+      vid.currentTime = t;
+    });
+  }
+  vid.addEventListener('seeked', () => {
+    $('vTime').textContent = `${vid.currentTime.toFixed(3)}s（第 ${Math.round(vid.currentTime * fps())} 幀）`;
+    if (vid.duration) $('vSeek').value = Math.round(vid.currentTime / vid.duration * 1000);
+  });
+  $('vSeek').oninput = e => vid.duration && seek(e.target.value / 1000 * vid.duration);
+  $('vPrev').onclick = () => seek(vid.currentTime - 1 / fps());
+  $('vNext').onclick = () => seek(vid.currentTime + 1 / fps());
+  function grab() {
+    const c = document.createElement('canvas');
+    c.width = vid.videoWidth; c.height = vid.videoHeight;
+    c.getContext('2d').drawImage(vid, 0, 0);
+    return c;
+  }
+  $('vToSlot').onclick = () => {
+    if (!vid.videoWidth) return;
+    setFrame(sel, grab(), `${vid.currentTime.toFixed(2)}s`);
+    sel = Math.min(N - 1, sel + 1); refreshStrip(); scheduleAuto();
+  };
+  function showRange() { $('vRange').textContent = `起點 ${inT.toFixed(2)}s・終點 ${outT == null ? '—' : outT.toFixed(2) + 's'}`; }
+  $('vIn').onclick = () => { inT = vid.currentTime; showRange(); };
+  $('vOut').onclick = () => { outT = vid.currentTime; showRange(); };
+  $('vSpread').onclick = async () => {
+    if (!vid.videoWidth) return;
+    const a = Math.min(inT, outT ?? vid.duration), b = Math.max(inT, outT ?? vid.duration);
+    for (let i = 0; i < N; i++) {
+      await seek(a + (b - a) * i / (N - 1));
+      setFrame(i, grab(), `${vid.currentTime.toFixed(2)}s`);
+    }
+    scheduleAuto();
+  };
+
+  // ---------- 圖檔 ----------
+  function loadImg(file) {
+    return new Promise((res, rej) => {
+      const img = new Image();
+      img.onload = () => res(img); img.onerror = rej;
+      img.src = URL.createObjectURL(file);
+    });
+  }
+  function toCanvas(img, sx = 0, sy = 0, sw = img.width, sh = img.height) {
+    const c = document.createElement('canvas');
+    c.width = Math.round(sw); c.height = Math.round(sh);
+    c.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
+    return c;
+  }
+  $('fSheet').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    const img = await loadImg(f);
+    const cols = Math.max(1, Number($('cols').value) || 5), rows = Math.max(1, Number($('rows').value) || 1);
+    const w = img.width / cols, h = img.height / rows;
+    for (let i = 0; i < N && i < cols * rows; i++) {
+      const cx = i % cols, cy = Math.floor(i / cols);
+      setFrame(i, toCanvas(img, cx * w, cy * h, w, h), `sheet#${i + 1}`);
+    }
+    scheduleAuto();
+  };
+  $('fFiles').onchange = async e => {
+    const fs = [...e.target.files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })).slice(0, N);
+    for (let i = 0; i < fs.length; i++) setFrame(i, toCanvas(await loadImg(fs[i])), fs[i].name.slice(0, 10));
+    scheduleAuto();
+  };
+
+  // ---------- 示範臉 ----------
+  function demoFace(open) {   // open：1＝全睜，0＝全閉
+    const c = document.createElement('canvas'); c.width = 480; c.height = 640;
+    const g = c.getContext('2d');
+    g.fillStyle = '#3b2a4a'; g.fillRect(0, 0, 480, 640);
+    g.fillStyle = '#f3d6c8'; g.beginPath(); g.ellipse(240, 300, 150, 185, 0, 0, Math.PI * 2); g.fill();   // 臉
+    g.fillRect(185, 460, 110, 90); g.beginPath(); g.ellipse(240, 640, 230, 110, 0, Math.PI, 0); g.fill();  // 脖子、肩
+    g.fillStyle = '#d8a3c9'; g.beginPath(); g.ellipse(240, 170, 175, 110, 0, Math.PI, 0); g.fill();       // 瀏海
+    for (const x of [175, 305]) {
+      const ry = 30 * open;
+      if (ry > 2) {
+        g.fillStyle = '#fff'; g.beginPath(); g.ellipse(x, 300, 38, ry, 0, 0, Math.PI * 2); g.fill();
+        g.save(); g.beginPath(); g.ellipse(x, 300, 38, ry, 0, 0, Math.PI * 2); g.clip();
+        g.fillStyle = '#b0306f'; g.beginPath(); g.arc(x, 302, 22, 0, Math.PI * 2); g.fill();
+        g.fillStyle = '#fff'; g.beginPath(); g.arc(x + 8, 292, 6, 0, Math.PI * 2); g.fill(); g.restore();
+      }
+      g.strokeStyle = '#3a2230'; g.lineWidth = 5; g.beginPath();
+      g.ellipse(x, 300, 40, Math.max(1, ry), 0, Math.PI, 0); g.stroke();                                 // 上眼皮
+    }
+    g.strokeStyle = '#a24a5a'; g.lineWidth = 4; g.beginPath(); g.arc(240, 395, 26, 0.15 * Math.PI, 0.85 * Math.PI); g.stroke();
+    return c;
+  }
+  $('btnDemo').onclick = () => { [1, 0.45, 0, 0.5, 1].forEach((o, i) => setFrame(i, demoFace(o), '示範')); scheduleAuto(); };
+
+  refreshStrip(); status();
+})();
+</script>
+</body>
+</html>
