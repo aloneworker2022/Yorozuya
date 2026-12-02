@@ -6,31 +6,47 @@ import time
 from pathlib import Path
 
 # 2026-12-02 使用者：店員是魅魔、巨乳、比較裸露（露但不全裸：nude／nipples 仍在負向）。
+# 第 3 版（同日，使用者：我們是店員，怎麼坐在店舖外面）：「室內、站在櫃檯後面」放最前面加權重
+#   （CLIP 前面的字最有力，原本排在一長串後面被吃掉）；店面只寫「她背後的貨架」，拿掉 garden／cherry blossoms
+#   這種會把人拉到戶外的字；負向擋 outdoors／街道／店門口／坐著。
 # 改 prompt 就把 PROMPT_REV +1：當天已經生好的舊圖會重生一次（新檔名），之前的日子不動。
-PROMPT_REV = 2
-COMPOSITION = (
-    "masterpiece, high quality, solo adult woman, succubus shopkeeper, waist-up portrait, "
-    "landscape composition, eye-level view, looking at viewer, entire head in frame, "
-    "small curved demon horns, small bat wings behind her, "
-    "huge breasts, deep cleavage, revealing outfit, bare shoulders, low-cut neckline, exposed midriff, "
-    "standing behind a wooden shop counter, hands resting on countertop, "
-    "countertop along bottom edge, detailed shop interior behind her, "
-    "natural anatomy, mature facial features, "
-    "detailed irises, natural-sized eyes, playful seductive smile, soft lighting"
+PROMPT_REV = 3
+SETTING = (
+    "masterpiece, high quality, solo, adult woman, succubus shopkeeper working in her shop, "
+    "(indoors:1.3), (standing behind a wooden shop counter:1.4), counter in the foreground, "
+    "hands resting on countertop, waist-up portrait, landscape composition, eye-level view, "
+    "looking at viewer, entire head in frame"
 )
+BODY = (
+    "small curved demon horns, small bat wings behind her, "
+    "huge breasts, deep cleavage, revealing outfit, bare shoulders, low-cut neckline, exposed midriff"
+)
+FINISH = (
+    "natural anatomy, mature facial features, detailed irises, natural-sized eyes, "
+    "playful seductive smile, warm indoor lighting"
+)
+COMPOSITION = SETTING + ", " + BODY + ", " + FINISH   # 舊名字留著（測試、文件在用）
 NEGATIVE = (
+    "(outdoors:1.3), street, storefront, shop exterior, building exterior, sky, garden, "
+    "sitting, chair, bench, stool, lying, "
     "low quality, blurry, bad anatomy, extra fingers, extra arms, duplicate person, "
     "multiple people, collage, panels, text, watermark, logo, cropped head, "
     "full body, child, teenager, young-looking, nude, naked, topless, nipples, "
     "see-through clothing, small breasts, flat chest, chibi, oversized eyes, "
     "cartoon eyes, googly eyes, simple face, dot eyes"
 )
+# (key, 店名, 衣服, 她背後的店內)
 THEMES = [
-    ('rustic','鄰家雜貨店','unbuttoned linen shirt tied under the bust, tiny indigo apron, rustic Japanese grocery, ceramic jars, afternoon sunlight'),
-    ('elegant','華麗香氛店','plunging plum halter dress, gold body chain jewelry, perfume boutique, amber bottles, velvet curtains'),
-    ('tea','庭院茶屋','cream off-shoulder crop top, short sage apron, Japanese tea shop, bamboo baskets, garden window'),
-    ('gothic','暮色古物店','black lace corset with deep neckline, choker, antique shop, old clocks, candlelight'),
-    ('wagashi','花見和菓子店','coral kimono slipping off the shoulders, loose collar, Japanese sweet shop, pastel boxes, cherry blossoms'),
+    ('rustic','鄰家雜貨店','unbuttoned linen shirt tied under the bust, tiny indigo apron',
+     'inside a rustic Japanese grocery store, wooden shelves of ceramic jars and produce behind her'),
+    ('elegant','華麗香氛店','plunging plum halter dress, gold body chain jewelry',
+     'inside a perfume boutique, glass shelves of amber perfume bottles behind her, velvet curtains'),
+    ('tea','庭院茶屋','cream off-shoulder crop top, short sage apron',
+     'inside a Japanese tea shop, shelves of tea canisters and bamboo baskets behind her, paper lanterns'),
+    ('gothic','暮色古物店','black lace corset with deep neckline, choker',
+     'inside a dim antique shop, shelves crowded with old clocks and curios behind her, candlelight'),
+    ('wagashi','花見和菓子店','coral kimono slipping off the shoulders, loose collar',
+     'inside a Japanese sweet shop, shelves of pastel sweet boxes behind her, cherry blossom decorations on the wall'),
 ]
 FACES = ['angular face, defined cheekbones, narrow eyes','round face, soft cheeks, balanced facial proportions',
          'oval face, straight eyebrows, almond eyes','square face, strong jaw, thick eyebrows',
@@ -52,14 +68,14 @@ def build_order(day, models, previous='', theme_idx=None, seed=None):
     seed = seed or int.from_bytes(hashlib.sha256(f'shop-banner-v1:{day}'.encode()).digest()[:4], 'big') % 2147483646 + 1
     rng = random.Random(seed)
     choices = [m for m in sorted(set(models)) if m != previous] or sorted(set(models))
-    theme, place, outfit = THEMES[(day if theme_idx is None else theme_idx) % len(THEMES)]
+    theme, place, outfit, interior = THEMES[(day if theme_idx is None else theme_idx) % len(THEMES)]
     # Separate strides prevent the same five women simply wearing new clothes.
     identity = ', '.join([f'adult woman age {rng.randint(26, 44)}',FACES[day % len(FACES)],
                           HAIRS[day % len(HAIRS)],SKINS[(day // 2) % len(SKINS)],rng.choice(BUILDS)])
     ckpt = rng.choice(choices)
     quality = 'score_9, score_8_up, score_7_up, ' if 'pony' in ckpt.lower() else ''
     return dict(kind='girl_image',scene_kind='shop_banner',shop_day=day,rev=PROMPT_REV,raw_prompt=True,
-                prompt=quality+identity+', '+COMPOSITION+', '+outfit,negative=NEGATIVE,
+                prompt=', '.join([quality+SETTING,identity,BODY,outfit,interior,FINISH]),negative=NEGATIVE,
                 ckpt=ckpt,seed=seed,width=1216,height=832,cutout=False,flat_bg=False,
                 ref='',pose_ref='',lock_identity=False,vary=False,rating='sfw',
                 theme=theme,place=place,name=NAMES[day % len(NAMES)])
@@ -146,7 +162,7 @@ def enqueue(conn, assets, day, models, base='', retry=False):
 # ---------- testword 試生（2026-12-02 使用者：在 testword 做一個試看看） ----------
 # 不寫 shop_banners、不動當天店員圖；圖落在 assets/testword/。
 def try_themes():
-    return [dict(idx=i, theme=t, place=p, outfit=o) for i, (t, p, o) in enumerate(THEMES)]
+    return [dict(idx=i, theme=t, place=p, outfit=o, interior=x) for i, (t, p, o, x) in enumerate(THEMES)]
 
 def build_try(models, theme_idx=None, seed=None, ckpt=''):
     """組一份跟每日店員同規格的 prompt；店面、seed、模型可指定，沒指定就隨機。"""

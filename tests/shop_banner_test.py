@@ -84,6 +84,14 @@ class BannerTests(unittest.TestCase):
         self.assertNotIn('cleavage',o['negative'])
         self.assertNotIn('modest',o['prompt']);self.assertNotIn('fully clothed',o['prompt'])
         self.assertEqual(o['rev'],B.PROMPT_REV)
+    def test_clerk_is_inside_behind_counter(self):
+        # 使用者：店員怎麼坐在店舖外面 → 室內／櫃檯放最前面、負向擋戶外和坐著
+        for day in range(len(B.THEMES)):
+            o=B.build_order(day,['a'])
+            head=o['prompt'][:200]
+            self.assertIn('(indoors:',head);self.assertIn('behind a wooden shop counter',head)
+            for w in ('garden','storefront','outdoors'):self.assertNotIn(w,o['prompt'].replace('(indoors','('))
+            for w in ('outdoors','storefront','sitting','chair','bench'):self.assertIn(w,o['negative'])
     def test_old_prompt_day_regenerates_once(self):
         import json
         old=B.build_order(20,['a']);old.pop('rev');old['prompt']='old modest prompt'
