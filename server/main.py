@@ -3359,6 +3359,52 @@ async def shop_banner_submit(body: ShopBannerIn):
         return result
 
 
+# 2026-12-02 testword「商店店員試生」：照每日店員同一套 prompt 組（可改），丟進 gen_tasks，圖放 testword，不動當天店員。
+class ShopTryIn(BaseModel):
+    theme: int = -1
+    seed: int = 0
+    ckpt: str = ""
+    comfy_url: str = ""
+    prompt: str = ""
+    negative: str = ""
+
+
+@app.post("/api/shop-banner/try/preview")
+async def shop_try_preview(body: ShopTryIn):
+    try:
+        models = shop_banner.usable_models(await comfy.checkpoints(body.comfy_url), comfy.bad_ckpts())
+    except Exception:
+        models = []
+    if not models:
+        models = ["(ComfyUI 沒連上)"]
+    ckpt = body.ckpt if body.ckpt in models else ""
+    out = shop_banner.build_try(models, body.theme, body.seed, ckpt)
+    return {**out, "themes": shop_banner.try_themes(), "models": models, "rev": shop_banner.PROMPT_REV}
+
+
+@app.post("/api/shop-banner/try")
+async def shop_try_submit(body: ShopTryIn):
+    if not body.prompt.strip():
+        raise HTTPException(400, "prompt 是空的")
+    if not body.ckpt.strip() or body.ckpt.startswith("("):
+        raise HTTPException(400, "沒選 checkpoint（ComfyUI 要先連上）")
+    seed = body.seed or (secrets.randbelow(2**31 - 2) + 1)
+    with db() as conn:
+        key = shop_banner.enqueue_try(conn, body.prompt.strip(), body.negative.strip(), body.ckpt.strip(), seed, body.comfy_url)
+        st = shop_banner.try_status(conn, key)
+    GEN_WAKE.set()
+    return {**st, "seed": seed}
+
+
+@app.get("/api/shop-banner/try/{key}")
+def shop_try_get(key: str):
+    with db() as conn:
+        st = shop_banner.try_status(conn, key)
+    if not st:
+        raise HTTPException(404, "找不到這張（伺服器重開或被清掉了）")
+    return st
+
+
 def _gen_endpoint_for(provider: str | None, endpoint: str) -> str:
     ep = (endpoint or "").strip().lower()
     p = (provider or "").strip().lower()

@@ -98,6 +98,20 @@ class BannerTests(unittest.TestCase):
         st=B.status(self.conn,self.assets,20)
         self.assertEqual(st['status'],'done');self.assertEqual(st['url'],f'/assets/shop/day-20-r{B.PROMPT_REV}.png')
         self.assertEqual(B.enqueue(self.conn,self.assets,20,['a'])['status'],'done')
+    def test_testword_try_does_not_touch_daily(self):
+        t=B.build_try(['a','b'],theme_idx=3,seed=42)
+        self.assertEqual(t['place'],B.THEMES[3][1]);self.assertEqual(t['seed'],42);self.assertIn('succubus',t['prompt'])
+        self.assertEqual(B.build_try(['a','b'],3,42)['prompt'],t['prompt'])   # 同 seed 同一個人
+        self.assertEqual(B.build_try(['a','b'],3,42,'b')['ckpt'],'b')
+        key=B.enqueue_try(self.conn,t['prompt'],t['negative'],'a',42)
+        st=B.try_status(self.conn,key);self.assertEqual(st['status'],'pending')
+        import json
+        o=json.loads(self.conn.execute('SELECT options FROM gen_tasks WHERE key=?',(key,)).fetchone()[0])
+        self.assertEqual(o['scene_kind'],'shop_try');self.assertTrue(o['raw_prompt']);self.assertNotIn('shop_day',o)
+        B.init(self.conn);self.assertEqual(self.conn.execute('SELECT count(*) FROM shop_banners').fetchone()[0],0)
+        self.conn.execute("UPDATE gen_tasks SET status='done',result='/assets/testword/x.png'")
+        self.assertEqual(B.try_status(self.conn,key)['url'],'/assets/testword/x.png')
+        self.assertIsNone(B.try_status(self.conn,'shop-banner:v2:1'))
     def test_retry_is_explicit_and_preserves_identity(self):
         a=B.enqueue(self.conn,self.assets,20,['a','b'])
         self.conn.execute("UPDATE gen_tasks SET status='error',error='offline'")

@@ -46,13 +46,13 @@ def usable_models(models, bad=()):
     # animij v10 uses Anima rather than this project's SDXL checkpoint workflow.
     return sorted({m for m in models if m and m not in bad and 'animij_v10' not in m.lower()})
 
-def build_order(day, models, previous=''):
+def build_order(day, models, previous='', theme_idx=None, seed=None):
     if not models:
         raise ValueError('沒有可用的 ComfyUI checkpoint')
-    seed = int.from_bytes(hashlib.sha256(f'shop-banner-v1:{day}'.encode()).digest()[:4], 'big') % 2147483646 + 1
+    seed = seed or int.from_bytes(hashlib.sha256(f'shop-banner-v1:{day}'.encode()).digest()[:4], 'big') % 2147483646 + 1
     rng = random.Random(seed)
     choices = [m for m in sorted(set(models)) if m != previous] or sorted(set(models))
-    theme, place, outfit = THEMES[day % len(THEMES)]
+    theme, place, outfit = THEMES[(day if theme_idx is None else theme_idx) % len(THEMES)]
     # Separate strides prevent the same five women simply wearing new clothes.
     identity = ', '.join([f'adult woman age {rng.randint(26, 44)}',FACES[day % len(FACES)],
                           HAIRS[day % len(HAIRS)],SKINS[(day // 2) % len(SKINS)],rng.choice(BUILDS)])
@@ -141,3 +141,46 @@ def enqueue(conn, assets, day, models, base='', retry=False):
                  "ON CONFLICT(key) DO UPDATE SET status='pending',result=NULL,error=NULL,options=excluded.options,updated=excluded.updated",
                  (key_for(day,rev_of(opts)),json.dumps(opts,ensure_ascii=False),now,now))
     return status(conn,assets,day)
+
+
+# ---------- testword 試生（2026-12-02 使用者：在 testword 做一個試看看） ----------
+# 不寫 shop_banners、不動當天店員圖；圖落在 assets/testword/。
+def try_themes():
+    return [dict(idx=i, theme=t, place=p, outfit=o) for i, (t, p, o) in enumerate(THEMES)]
+
+def build_try(models, theme_idx=None, seed=None, ckpt=''):
+    """組一份跟每日店員同規格的 prompt；店面、seed、模型可指定，沒指定就隨機。"""
+    seed = int(seed or 0) or random.randint(1, 2147483646)
+    day = random.Random(seed).randint(0, 99999)   # 臉／髮／膚色跟著 seed 走
+    if theme_idx is None or theme_idx == '' or int(theme_idx) < 0:
+        theme_idx = None
+    pool = [ckpt] if ckpt else list(models)
+    opts = build_order(day, pool, '', None if theme_idx is None else int(theme_idx), seed)
+    return dict(prompt=opts['prompt'], negative=opts['negative'], ckpt=opts['ckpt'], seed=seed,
+                theme=opts['theme'], place=opts['place'], name=opts['name'], width=opts['width'], height=opts['height'])
+
+def try_key():
+    return 'shop-try:' + hashlib.sha256(f'{time.time()}:{random.random()}'.encode()).hexdigest()[:16]
+
+def enqueue_try(conn, prompt, negative, ckpt, seed, base=''):
+    key = try_key()
+    opts = dict(kind='girl_image', scene_kind='shop_try', raw_prompt=True, prompt=prompt, negative=negative,
+                ckpt=ckpt, seed=int(seed), width=1216, height=832, cutout=False, flat_bg=False,
+                ref='', pose_ref='', lock_identity=False, vary=False, rating='sfw', comfy_url=base)
+    now = time.time()
+    conn.execute("INSERT INTO gen_tasks(key,endpoint,model,messages,options,status,prio,created,updated) "
+                 "VALUES (?,'comfy-img','','[]',?,'pending',0,?,?)",
+                 (key, json.dumps(opts, ensure_ascii=False), now, now))
+    return key
+
+def try_status(conn, key):
+    if not str(key).startswith('shop-try:'):
+        return None
+    row = conn.execute('SELECT status,result,error FROM gen_tasks WHERE key=?', (key,)).fetchone()
+    if not row:
+        return None
+    ahead = 0
+    if row[0] == 'pending':
+        ahead = conn.execute("SELECT count(*) FROM gen_tasks WHERE endpoint='comfy-img' AND status IN ('pending','running') "
+                             "AND key<>? AND created <= (SELECT created FROM gen_tasks WHERE key=?)", (key, key)).fetchone()[0]
+    return dict(key=key, status=row[0], url=row[1] if row[0] == 'done' else None, error=row[2], ahead=ahead)

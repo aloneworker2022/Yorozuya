@@ -179,6 +179,100 @@
 <h1>⚙ Testword 後台</h1>
 <div class="warn">開發/測試用後門與內容編寫。卡牌／立繪測試器已收進摺疊。做愛局部動畫暫擱、不寫正式存檔。後門改錢／關係會重讀存檔並重試，避免與遊戲分頁版本衝突。<a href="/">← 回遊戲</a> · <a href="/cardedit">🃏 卡牌編輯器（詞墜）</a> · <a href="/testdate">📅 約會編輯器</a> · <a href="/test_date">約會測試頁</a> · <a href="/edit_date">約會劇本</a> · <a href="/edit_person">人物池</a> · <a href="/editmale">其他召喚師</a> · <a href="/edit_pic">生圖測試</a> · <a href="/wifepay"><strong>老婆還債／wifepay</strong></a> · <a href="/edit_room">房事劇本／edit_room</a> · <a href="/test_sex">性愛場景測試</a> · <a href="/test_jspace">Jspace 測驗</a></div>
 
+<!-- ── 商店店員試生（2026-12-02 使用者：店員改魅魔巨乳比較露，在 testword 試看看） ── -->
+<details class="fold" id="shop-try" open>
+  <summary>商店店員試生（魅魔 · 每日店員同一套 prompt）</summary>
+  <div class="mini">照 <code>server/shop_banner.py</code> 組 prompt（可以直接改再送），丟 ComfyUI 生一張 1216×832。圖放 testword，<b>不會換掉商店今天的店員</b>。</div>
+  <label for="shk-comfy">ComfyUI 網址（空著＝用遊戲設定）</label>
+  <input id="shk-comfy" placeholder="http://192.168.x.x:8188">
+  <div class="row" style="margin-top:.4em">
+    <div style="flex:1 1 10em"><label for="shk-theme">店面／衣服</label><select id="shk-theme"><option value="-1">隨機</option></select></div>
+    <div style="flex:1 1 10em"><label for="shk-ckpt">checkpoint</label><select id="shk-ckpt"><option value="">（連上 ComfyUI 後選）</option></select></div>
+    <div style="flex:0 1 8em"><label for="shk-seed">seed（0＝隨機）</label><input id="shk-seed" type="number" value="0" min="0"></div>
+  </div>
+  <div class="row" style="margin-top:.6em">
+    <button type="button" id="shk-build">🎲 組 prompt（換一個人）</button>
+    <button type="button" id="shk-go">✨ 生成</button>
+  </div>
+  <div class="mini" id="shk-who" style="margin-top:.4em"></div>
+  <label for="shk-prompt">正向 prompt</label>
+  <textarea id="shk-prompt" style="min-height:9em"></textarea>
+  <label for="shk-neg">負向 prompt（nude／nipples 留著＝露但不露點）</label>
+  <textarea id="shk-neg" style="min-height:5em"></textarea>
+  <div class="status" id="shk-status"></div>
+  <div id="shk-out" style="display:grid;gap:.6em;margin-top:.5em"></div>
+</details>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const say = (t, err) => { const el = $("shk-status"); el.textContent = t || ""; el.classList.toggle("err", !!err); };
+  const esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  let comfyDefault = "";
+  async function call(path, body) {
+    const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : { cache: "no-store" });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(typeof j.detail === "string" ? j.detail : "HTTP " + r.status);
+    return j;
+  }
+  const comfyUrl = () => $("shk-comfy").value.trim() || comfyDefault;
+  async function build(fresh) {
+    say("組 prompt…");
+    try {
+      const seed = fresh ? 0 : Number($("shk-seed").value) || 0;
+      const j = await call("/api/shop-banner/try/preview", { theme: Number($("shk-theme").value), seed, ckpt: $("shk-ckpt").value, comfy_url: comfyUrl() });
+      if ($("shk-theme").options.length <= 1) {
+        for (const t of j.themes || []) $("shk-theme").insertAdjacentHTML("beforeend", `<option value="${t.idx}">${esc(t.place)}</option>`);
+      }
+      const cur = $("shk-ckpt").value;
+      $("shk-ckpt").innerHTML = (j.models || []).map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join("");
+      $("shk-ckpt").value = (j.models || []).includes(cur) ? cur : j.ckpt;
+      $("shk-seed").value = j.seed;
+      $("shk-prompt").value = j.prompt;
+      $("shk-neg").value = j.negative;
+      $("shk-who").textContent = `${j.name}・${j.place}（prompt 第 ${j.rev} 版）`;
+      say((j.models || [])[0]?.startsWith("(") ? "ComfyUI 沒連上：prompt 可以看，但不能生" : "可以改 prompt 再按生成", (j.models || [])[0]?.startsWith("("));
+    } catch (e) { say("組 prompt 失敗：" + e.message, true); }
+  }
+  async function go() {
+    const btn = $("shk-go");
+    btn.disabled = true;
+    try {
+      const body = { prompt: $("shk-prompt").value, negative: $("shk-neg").value, ckpt: $("shk-ckpt").value,
+                     seed: Number($("shk-seed").value) || 0, comfy_url: comfyUrl() };
+      let j = await call("/api/shop-banner/try", body);
+      const t0 = Date.now(), card = document.createElement("div");
+      card.className = "mini";
+      $("shk-out").prepend(card);
+      const meta = `${esc(body.ckpt)} · seed ${j.seed}`;
+      while (j.status === "pending" || j.status === "running") {
+        const sec = Math.round((Date.now() - t0) / 1000);
+        card.textContent = j.status === "running" ? `生成中… ${sec} 秒` : `排隊中（前面 ${j.ahead || 0} 件）… ${sec} 秒`;
+        say(card.textContent);
+        await new Promise(r => setTimeout(r, 2000));
+        try { j = await call("/api/shop-banner/try/" + encodeURIComponent(j.key)); } catch (e) { if (/找不到/.test(e.message)) throw e; }
+      }
+      if (j.status === "done" && j.url) {
+        card.innerHTML = `<a href="${esc(j.url)}" target="_blank"><img src="${esc(j.url)}" alt="" style="width:100%;border-radius:8px;display:block"></a><div>${meta} · ${Math.round((Date.now() - t0) / 1000)} 秒</div>`;
+        say("好了");
+      } else {
+        card.textContent = "失敗：" + (j.error || j.status);
+        say("生成失敗：" + (j.error || j.status), true);
+      }
+    } catch (e) { say("生成失敗：" + e.message, true); }
+    btn.disabled = false;
+  }
+  $("shk-build").onclick = () => build(true);
+  $("shk-theme").onchange = () => build(false);
+  $("shk-ckpt").onchange = () => build(false);
+  $("shk-go").onclick = go;
+  (async () => {
+    try { comfyDefault = ((await call("/api/save"))?.data?.settings?.comfyUrl || "").trim(); } catch { /* */ }
+    $("shk-comfy").placeholder = comfyDefault || "http://192.168.x.x:8188";
+    build(true);
+  })();
+})();
+</script>
+
 <!-- ── 黑影人動作測試（2026-11-21 使用者：選體型、參數、衣著，選動作按播放） ── -->
 <details class="fold" id="cs-test">
   <summary>黑影人動作測試（聊天黑影 · 逐格算）</summary>
