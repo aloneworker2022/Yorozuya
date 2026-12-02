@@ -77,6 +77,27 @@ class BannerTests(unittest.TestCase):
         self.conn.execute('DELETE FROM gen_tasks')
         self.assertEqual(B.status(self.conn,self.assets,20)['status'],'done')
         self.assertEqual(B.status(self.conn,self.assets,21)['fallback']['day'],20)
+    def test_succubus_prompt(self):
+        o=B.build_order(3,['a'])
+        for w in ('succubus','huge breasts','revealing outfit','demon horns'):self.assertIn(w,o['prompt'])
+        for w in ('nude','nipples','small breasts'):self.assertIn(w,o['negative'])
+        self.assertNotIn('cleavage',o['negative'])
+        self.assertNotIn('modest',o['prompt']);self.assertNotIn('fully clothed',o['prompt'])
+        self.assertEqual(o['rev'],B.PROMPT_REV)
+    def test_old_prompt_day_regenerates_once(self):
+        import json
+        old=B.build_order(20,['a']);old.pop('rev');old['prompt']='old modest prompt'
+        B.init(self.conn);self.conn.execute('INSERT INTO shop_banners(day,options) VALUES (20,?)',(json.dumps(old),))
+        p1=B.image_path(self.assets,20,1);p1.parent.mkdir();p1.write_bytes(b'PNG')
+        st=B.status(self.conn,self.assets,20)
+        self.assertEqual(st['status'],'idle');self.assertEqual(st['fallback']['url'],'/assets/shop/day-20.png')
+        r=B.enqueue(self.conn,self.assets,20,['a'])
+        self.assertEqual(r['status'],'pending');self.assertIn('succubus',r['prompt'])
+        self.assertEqual(self.conn.execute('SELECT key FROM gen_tasks').fetchone()[0],f'shop-banner:v{B.PROMPT_REV}:20')
+        p2=B.image_path(self.assets,20);self.assertNotEqual(p1,p2);p2.write_bytes(b'PNG')
+        st=B.status(self.conn,self.assets,20)
+        self.assertEqual(st['status'],'done');self.assertEqual(st['url'],f'/assets/shop/day-20-r{B.PROMPT_REV}.png')
+        self.assertEqual(B.enqueue(self.conn,self.assets,20,['a'])['status'],'done')
     def test_retry_is_explicit_and_preserves_identity(self):
         a=B.enqueue(self.conn,self.assets,20,['a','b'])
         self.conn.execute("UPDATE gen_tasks SET status='error',error='offline'")
@@ -85,7 +106,7 @@ class BannerTests(unittest.TestCase):
         self.assertEqual(b['status'],'pending');self.assertEqual(b['prompt'],a['prompt']);self.assertEqual(b['seed'],a['seed'])
     def test_deleted_image_requeues_saved_order(self):
         a=B.enqueue(self.conn,self.assets,20,['a'])
-        self.conn.execute("UPDATE gen_tasks SET status='done',result='/assets/shop/day-20.png'")
+        self.conn.execute("UPDATE gen_tasks SET status='done',result='/assets/shop/day-20-r2.png'")
         b=B.enqueue(self.conn,self.assets,20,['b'])
         self.assertEqual(b['status'],'pending');self.assertEqual(a['checkpoint'],b['checkpoint'])
 

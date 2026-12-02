@@ -7,7 +7,7 @@ export const KEEPERS = [
   { id:'wagashi', name:'千代', place:'花見和菓子店', lines:['歡迎！今天的櫥窗可是我親手排的。','糟糕，包裝紙又折歪了。假裝沒看到！','你說櫻花粉跟抹茶綠，是不是很搭？','剛數好的零錢，聊著聊著又忘了。','今天也辛苦了，給自己一點甜頭吧。'] },
 ];
 
-export function validBannerUrl(url) { return typeof url==='string' && /^\/assets\/shop\/day-\d+\.png$/.test(url); }
+export function validBannerUrl(url) { return typeof url==='string' && /^\/assets\/shop\/day-\d+(?:-r\d+)?\.png$/.test(url); }
 
 let controller;
 function createController() {

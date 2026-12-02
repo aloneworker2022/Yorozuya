@@ -2298,7 +2298,7 @@ def _dest_for_image(opts: dict) -> tuple[Path, str, str]:
     scene_kind = str(opts.get("scene_kind") or "").strip().lower()
     part = str(opts.get("part") or "").lower()
     if scene_kind == "shop_banner":
-        dest = shop_banner.image_path(ASSETS_DIR, int(opts["shop_day"]))
+        dest = shop_banner.image_path(ASSETS_DIR, int(opts["shop_day"]), shop_banner.rev_of(opts))
         dest.parent.mkdir(parents=True, exist_ok=True)
         return dest.parent, "/assets/shop", dest.name
     # 劇本／sex_strip 優先：就算誤帶 portrait shot 也不進 portraits/
