@@ -3427,6 +3427,9 @@ class AnimBlinkIn(BaseModel):
     loop: bool = True        # 首尾同一張（WanFirstLastFrameToVideo）→ 閉環
     key: bool = True         # 綠幕去背：墊 #00ff00 送算、幀抓回來逐幀摳成透明＋anim.webp
     label: str = ""          # 表情預設名（只給紀錄看）
+    end: str = ""            # same＝首尾同一張（閉環）／none＝不指定／image＝尾幀另選一張；空＝照 loop
+    end_url: str = ""        # end=image：尾幀立繪（例：/assets/portraits/<id>_undress_nude.png）
+    end_data: str = ""       # 或直接傳圖
     comfy_url: str = ""
 
 
@@ -3436,14 +3439,26 @@ async def anim_blink_probe(comfy_url: str = ""):
     return await anim_blink.probe(comfy_url)
 
 
+_ANIM_SRC_RE = re.compile(r"^(?P<char>.+?)_(?P<shot>half(?:_[a-z]+)?|undress_[a-z]+|full)(?:__.+)?$")
+_ANIM_SRC_GROUP = {"half": "半身", "undress": "脫衣", "full": "全身"}
+
+
 @app.get("/api/anim/blink/sources")
 def anim_blink_sources():
-    """可以拿來試的半身立繪（新的在前）。"""
+    """可以拿來試的立繪（新的在前）：半身（含情緒）、脫衣那一族、全身。char／shot 讓前端把同一個人排一起。"""
     out = []
     if PORTRAIT_DIR.is_dir():
-        files = sorted(PORTRAIT_DIR.glob("*_half*.png"), key=lambda p: p.stat().st_mtime, reverse=True)
-        for p in files[:80]:
-            out.append({"url": f"/assets/portraits/{p.name}?t={int(p.stat().st_mtime)}", "name": p.stem})
+        files = []
+        for pat in ("*_half*.png", "*_undress_*.png", "*_full.png"):
+            files += PORTRAIT_DIR.glob(pat)
+        files = sorted(set(files), key=lambda p: p.stat().st_mtime, reverse=True)
+        for p in files[:240]:
+            m = _ANIM_SRC_RE.match(p.stem)
+            if not m:
+                continue
+            shot = m.group("shot")
+            out.append({"url": f"/assets/portraits/{p.name}?t={int(p.stat().st_mtime)}", "name": p.stem,
+                        "char": m.group("char"), "shot": shot, "group": _ANIM_SRC_GROUP[shot.split("_")[0]]})
     return {"items": out, "defaults": {"prompt": anim_blink.DEFAULT_PROMPT, "negative": anim_blink.DEFAULT_NEGATIVE,
                                        "sizes": list(anim_blink.SIZES)}}
 
@@ -3468,10 +3483,28 @@ async def anim_blink_submit(body: AnimBlinkIn):
         raise HTTPException(400, "沒有選立繪")
     if len(data) > 20 * 2**20:
         raise HTTPException(413, "圖太大（上限 20MB）")
+    opt = anim_blink.clamp_opts(body.model_dump())
+    end_data, end_label = b"", ""
+    if opt["end"] == "image":
+        if body.end_data.strip():
+            try:
+                end_data = base64.b64decode(body.end_data.split(",", 1)[-1], validate=False)
+            except Exception:
+                raise HTTPException(400, "上傳的尾幀圖讀不懂")
+            end_label = "上傳的圖"
+        elif body.end_url.strip():
+            ep = _asset_path(body.end_url)
+            if not ep:
+                raise HTTPException(404, "找不到尾幀那張立繪")
+            end_data = ep.read_bytes()
+            end_label = body.end_url.split("?")[0]
+        if not end_data:
+            raise HTTPException(400, "選了「尾幀另選一張」但沒選尾幀")
+        if len(end_data) > 20 * 2**20:
+            raise HTTPException(413, "尾幀圖太大（上限 20MB）")
     comfy.note_comfy_url(body.comfy_url)
     base = (body.comfy_url or comfy.comfy_url()).strip().rstrip("/")
-    opt = anim_blink.clamp_opts(body.model_dump())
-    job = anim_blink.new_job(ANIM_TEST_DIR, opt, label, data, base)
+    job = anim_blink.new_job(ANIM_TEST_DIR, opt, label, data, base, end_label, end_data)
     t = asyncio.create_task(anim_blink.run_job(ANIM_TEST_DIR, job["id"]))
     _ANIM_TASKS.add(t)
     t.add_done_callback(_ANIM_TASKS.discard)

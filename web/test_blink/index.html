@@ -46,6 +46,8 @@
   .srcgrid { display:grid; grid-template-columns:repeat(auto-fill, minmax(64px, 1fr)); gap:.4em; max-height:42vh; overflow:auto; }
   .srcgrid img { width:100%; aspect-ratio:832/1216; object-fit:contain; background:#0d0b10; border:2px solid var(--line); border-radius:6px; cursor:pointer; }
   .srcgrid img.sel { border-color:var(--acc); }
+  .srcgrid .it { display:flex; flex-direction:column; align-items:stretch; }
+  .srcgrid .it span { font-size:.62em; color:var(--dim); text-align:center; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
   .job { border-top:1px solid var(--line); padding:.4em 0; display:flex; gap:.5em; align-items:center; flex-wrap:wrap; }
   .job .st { flex:1; min-width:12em; }
   .job .err { color:#ff8fa8; flex-basis:100%; white-space:pre-wrap; }
@@ -71,7 +73,9 @@
     <div data-pane="gen">
       <div class="row"><label>ComfyUI</label><input id="gComfy" class="txt" placeholder="空著＝遊戲設定的位址"><button id="gProbe">檢查顯卡機</button></div>
       <div id="gProbeOut" class="small"></div>
-      <div class="row"><label>選一張半身立繪（新的在前）</label></div>
+      <div class="row"><label>首幀：選一張立繪（新的在前）</label>
+        <select id="gGroup"><option value="">全部</option><option>半身</option><option>脫衣</option><option>全身</option></select>
+      </div>
       <div id="gSrcs" class="srcgrid"></div>
       <div class="row"><label class="file">或上傳一張<input type="file" id="gUpload" accept="image/*"></label><span id="gSrcName" class="small"></span></div>
       <div class="row"><label>表情</label>
@@ -80,13 +84,25 @@
           <option value="smile">微笑</option>
           <option value="laugh">開心大笑</option>
           <option value="angry">生氣</option>
+          <option value="undress">脫衣（首幀穿衣 → 尾幀脫光）</option>
           <option value="custom">自訂（自己改 prompt）</option>
         </select>
         <span class="small">選了會換 prompt 和幀數；閉環時結尾會回到原表情</span>
       </div>
       <label>Prompt（英文；動作越單純越好）</label>
       <textarea id="gPrompt" rows="4"></textarea>
-      <div class="row"><label><input type="checkbox" id="gLoop" checked> 首尾同一張（閉環：最後一定回到原立繪）</label></div>
+      <div class="row"><label>尾幀</label>
+        <select id="gEnd">
+          <option value="same">同首幀（閉環，可以一直循環）</option>
+          <option value="image">另選一張（例：脫光的那張）</option>
+          <option value="none">不指定（停在哪算哪）</option>
+        </select>
+      </div>
+      <div id="gEndBox" class="hide">
+        <div class="row"><label>尾幀：選一張（同一個人的排前面）</label></div>
+        <div id="gEnds" class="srcgrid"></div>
+        <div class="row"><label class="file">或上傳一張<input type="file" id="gEndUpload" accept="image/*"></label><span id="gEndName" class="small"></span></div>
+      </div>
       <div class="row"><label><input type="checkbox" id="gKey" checked> 綠幕去背（透明，跟立繪一樣；RP5 算完逐幀摳）</label></div>
       <div class="row">
         <label>模式</label>
@@ -157,6 +173,11 @@
       <select id="pvMode">
         <option value="anim">整段動畫（直接用）</option>
         <option value="five">5 格眨眼（④⑤ 做的）</option>
+      </select>
+      <select id="pvEnd">
+        <option value="start">播完回開頭</option>
+        <option value="hold">播完停在最後</option>
+        <option value="ping">來回播</option>
       </select>
       <span id="fpsRow"><label>速度</label><input type="number" id="aFps" value="16" min="4" max="30"><label>fps</label></span>
     </div>
@@ -317,7 +338,7 @@
   const ready = () => (previewMode === 'anim' ? animFrames().length > 1 : frames.every(Boolean));
   function showRest() {
     if (previewMode === 'anim') {
-      const f = animFrames()[0];
+      const fs = animFrames(), f = $('pvEnd').value === 'hold' ? fs[fs.length - 1] : fs[0];
       sctx.clearRect(0, 0, stage.width, stage.height);
       if (f) fit(sctx, f, stage.width, stage.height);
     } else draw(restIdx());
@@ -328,6 +349,7 @@
     const f = m === 'anim' ? animFrames()[0] : frames.find(Boolean)?.canvas;
     if (f) { stage.width = f.naturalWidth || f.width; stage.height = f.naturalHeight || f.height; }
     $('fpsRow').classList.toggle('hide', m !== 'anim');
+    $('pvEnd').classList.toggle('hide', m !== 'anim');
     $('btnWebp').classList.toggle('hide', m !== 'anim' || !$('btnWebp').getAttribute('href'));
     $('btnExport').classList.toggle('hide', m === 'anim'); $('btnJson').classList.toggle('hide', m === 'anim');
     if (m === 'anim') $('json').classList.add('hide');
@@ -335,8 +357,11 @@
     showRest(); status(); scheduleAuto();
   }
   $('pvMode').onchange = e => setMode(e.target.value);
+  $('pvEnd').onchange = () => { if (!playing) showRest(); };
   function animPlay(times) {
-    const fs = animFrames();
+    const fs0 = animFrames();
+    // 來回播：0→n-1→0（脫衣這種首尾不同的，播完會倒回去穿上）
+    const fs = $('pvEnd').value === 'ping' ? fs0.concat(fs0.slice(1, -1).reverse()) : fs0;
     clearTimeout(timer); playing = true;
     const total = fs.length * times;
     let k = 0;
@@ -556,27 +581,58 @@
     } catch (e) { o.innerHTML = `<span class="bad">✗ ${esc(e.cut ? '剛才切到別的 App，連線被手機斷了，再按一次就好' : e.message)}</span>`; }
   };
 
+  let srcItems = [], srcChar = '', endUrl = '', endData = '';
+  const SHOT_NAME = { half: '半身', half_xi: '喜', half_nu: '怒', half_ai: '哀', half_le: '樂', half_xiu: '害羞', full: '全身',
+    undress_sit: '脫・坐', undress_loose: '脫・鬆開', undress_slip: '脫・滑落', undress_nude: '脫光', undress_cover: '脫・遮', undress_low: '脫・低', undress_stand: '脫光站' };
+  const shotName = it => SHOT_NAME[it.shot] || it.shot;
+  /** 縮圖格：items 畫進 box，點了 onPick(it)；selUrl 有就標起來 */
+  function grid(box, items, selUrl, onPick) {
+    box.innerHTML = '';
+    if (!items.length) { box.innerHTML = '<span class="small">沒有，用「上傳一張」。</span>'; return; }
+    for (const it of items) {
+      const d = document.createElement('div'); d.className = 'it';
+      const im = document.createElement('img');
+      im.src = it.url; im.title = it.name; im.loading = 'lazy';
+      if (it.url === selUrl) im.classList.add('sel');
+      im.onclick = () => { box.querySelectorAll('img').forEach(x => x.classList.toggle('sel', x === im)); onPick(it); };
+      const cap = document.createElement('span'); cap.textContent = shotName(it);
+      d.append(im, cap); box.appendChild(d);
+    }
+  }
+  function renderSrcs() {
+    const g = $('gGroup').value;
+    grid($('gSrcs'), srcItems.filter(it => !g || it.group === g), srcUrl, it => {
+      srcUrl = it.url; srcData = ''; srcChar = it.char; $('gSrcName').textContent = `${it.char}・${shotName(it)}`;
+      renderEnds();
+    });
+  }
+  function renderEnds() {
+    // 同一個人的排前面（脫光的最前），其他人的在後面
+    const rank = it => (it.char === srcChar ? 0 : 1) * 10 + (it.shot === 'undress_nude' ? 0 : it.shot === 'undress_stand' ? 1 : 2);
+    const items = srcItems.filter(it => it.url !== srcUrl).sort((a, b) => rank(a) - rank(b)).slice(0, 80);
+    grid($('gEnds'), items, endUrl, it => { endUrl = it.url; endData = ''; $('gEndName').textContent = `${it.char}・${shotName(it)}`; });
+  }
   async function loadSources() {
     try {
       const s = await api('/api/anim/blink/sources');
       if (!$('gPrompt').value) $('gPrompt').value = s.defaults?.prompt || '';
-      const g = $('gSrcs'); g.innerHTML = '';
-      if (!s.items.length) g.innerHTML = '<span class="small">RP5 上還沒有半身立繪，用「上傳一張」。</span>';
-      for (const it of s.items) {
-        const im = document.createElement('img');
-        im.src = it.url; im.title = it.name; im.loading = 'lazy';
-        im.onclick = () => { srcUrl = it.url; srcData = ''; g.querySelectorAll('img').forEach(x => x.classList.toggle('sel', x === im)); $('gSrcName').textContent = it.name; };
-        g.appendChild(im);
-      }
+      srcItems = s.items || [];
+      renderSrcs(); renderEnds();
       srcOk = true;
     } catch (e) { $('gSrcs').innerHTML = `<span class="bad">讀不到 RP5（${esc(e.message)}）。這頁要從遊戲伺服器打開。</span>`; }
   }
+  $('gGroup').onchange = renderSrcs;
+  const readFile = (f, cb) => { const rd = new FileReader(); rd.onload = () => cb(rd.result); rd.readAsDataURL(f); };
   $('gUpload').onchange = e => {
     const f = e.target.files[0]; if (!f) return;
-    const rd = new FileReader();
-    rd.onload = () => { srcData = rd.result; srcUrl = ''; $('gSrcs').querySelectorAll('img').forEach(x => x.classList.remove('sel')); $('gSrcName').textContent = '上傳：' + f.name; };
-    rd.readAsDataURL(f);
+    readFile(f, d => { srcData = d; srcUrl = ''; srcChar = ''; $('gSrcs').querySelectorAll('img').forEach(x => x.classList.remove('sel')); $('gSrcName').textContent = '上傳：' + f.name; renderEnds(); });
   };
+  $('gEndUpload').onchange = e => {
+    const f = e.target.files[0]; if (!f) return;
+    readFile(f, d => { endData = d; endUrl = ''; $('gEnds').querySelectorAll('img').forEach(x => x.classList.remove('sel')); $('gEndName').textContent = '上傳：' + f.name; });
+  };
+  const endMode = () => $('gEnd').value;
+  function endUi() { $('gEndBox').classList.toggle('hide', endMode() !== 'image'); }
 
   // ---- 表情預設（2026-12-03 使用者：動畫效果不錯，加入笑和憤怒）
   // 閉環（首尾同一張）時結尾要寫「回到原本表情」，不然模型會硬在最後一刻變回來；表情要撐一下所以給 49 幀（約 3 秒）。
@@ -586,18 +642,30 @@
     smile: { label: '微笑', len: 49, act: 'She slowly breaks into a warm, gentle smile: the corners of her mouth rise and her eyes soften and curve happily. She holds the smile for a moment', back: ', then slowly relaxes back to her original calm expression.' },
     laugh: { label: '開心大笑', len: 49, act: 'She laughs happily: a big bright smile with her mouth open and her eyes squeezed into happy crescents. She holds it for a moment', back: ', then calms down back to her original calm expression.' },
     angry: { label: '生氣', len: 49, act: 'She gets angry: her eyebrows furrow sharply, her eyes narrow into a glare, and she presses her lips into an annoyed pout with slightly puffed cheeks. She holds the angry face for a moment', back: ', then relaxes back to her original calm expression.' },
+    // 2026-12-03 使用者：可以生成脫衣服的嗎 → 首幀穿衣、尾幀脫光（遊戲的 undress_nude），中間交給 Wan；身體要動，不加 STILL
+    undress: { label: '脫衣', len: 65, end: 'image',
+      act: 'She slowly undresses: she takes off her clothes piece by piece and lets them fall away, until she is fully naked exactly as in the final frame.',
+      still: ' Same woman, same face and hairstyle, smooth natural motion, static camera.' },
   };
-  const presetText = (k, loop = $('gLoop').checked) => { const p = PRESETS[k]; return p ? p.act + (p.back ? (loop ? p.back : '.') : '') + STILL : ''; };
+  const presetText = (k, loop = endMode() === 'same') => {
+    const p = PRESETS[k];
+    return p ? p.act + (p.back ? (loop ? p.back : '.') : '') + (p.still ?? STILL) : '';
+  };
   function applyPreset() {
     const k = $('gPreset').value;
     if (!PRESETS[k]) return;
+    $('gEnd').value = PRESETS[k].end || 'same'; endUi();
     $('gPrompt').value = presetText(k);
     $('gLen').value = PRESETS[k].len;
+    if (k === 'undress' && $('gGroup').value === '') { $('gGroup').value = '脫衣'; renderSrcs(); }
   }
   $('gPreset').onchange = applyPreset;
-  $('gLoop').addEventListener('change', () => {   // 換閉環：prompt 還是預設的原文才跟著換結尾
+  let lastEnd = endMode();
+  $('gEnd').addEventListener('change', () => {   // 換尾幀：prompt 還是預設的原文才跟著換結尾
+    endUi();
     const k = $('gPreset').value;
-    if (PRESETS[k] && $('gPrompt').value === presetText(k, !$('gLoop').checked)) $('gPrompt').value = presetText(k);
+    if (PRESETS[k] && $('gPrompt').value === presetText(k, lastEnd === 'same')) $('gPrompt').value = presetText(k);
+    lastEnd = endMode();
   });
   $('gPrompt').addEventListener('input', () => {
     const k = $('gPreset').value;
@@ -606,12 +674,14 @@
   applyPreset();
 
   $('gGo').onclick = async () => {
-    if (!srcUrl && !srcData) { $('gMsg').textContent = '先選一張立繪'; return; }
+    if (!srcUrl && !srcData) { $('gMsg').textContent = '先選一張立繪（首幀）'; return; }
+    if (endMode() === 'image' && !endUrl && !endData) { $('gMsg').textContent = '尾幀選「另選一張」，要先選尾幀'; return; }
     const mode = $('gMode').value;
     let seed = Number($('gSeed').value) || 0;
     if (mode === 'cmp' && !seed) seed = 1 + Math.floor(Math.random() * 2147483000);
     const base = { src_url: srcUrl, src_data: srcData, prompt: $('gPrompt').value, size: $('gSize').value,
-      length: Number($('gLen').value) || 33, steps: Number($('gSteps').value) || 0, seed, loop: $('gLoop').checked, key: $('gKey').checked, label: PRESETS[$('gPreset').value]?.label || '自訂', comfy_url: comfyUrl() };
+      length: Number($('gLen').value) || 33, steps: Number($('gSteps').value) || 0, seed, loop: endMode() === 'same', end: endMode(),
+      end_url: endMode() === 'image' ? endUrl : '', end_data: endMode() === 'image' ? endData : '', key: $('gKey').checked, label: PRESETS[$('gPreset').value]?.label || '自訂', comfy_url: comfyUrl() };
     $('gGo').disabled = true; $('gMsg').textContent = '送出中…';
     try {
       for (const m of (mode === 'cmp' ? ['both', 'low'] : [mode])) {
@@ -655,7 +725,7 @@
       const d = document.createElement('div'); d.className = 'job';
       const t = j.status === 'done' ? `${j.frames.length} 幀・算 ${j.gen_sec ?? '?'} 秒（全程 ${j.elapsed ?? '?'} 秒）`
         : live ? `${j.elapsed ? j.elapsed + ' 秒' : ''} ${esc(j.queue || '')}${j.status === 'keying' ? ` ${(j.keyed ?? 0) + 1}/${j.frames.length}` : ''}` : '';
-      d.innerHTML = `<span class="st"><b>${esc(j.id)}</b>　${o.label ? '<b>' + esc(o.label) + '</b>・' : ''}${MODE_NAME[o.mode] || o.mode}${o.loop ? '・閉環' : ''}${o.key ? '・去背' : ''}・${o.size}・${o.length} 幀・${o.steps} 步・seed ${o.seed}<br>`
+      d.innerHTML = `<span class="st"><b>${esc(j.id)}</b>　${o.label ? '<b>' + esc(o.label) + '</b>・' : ''}${MODE_NAME[o.mode] || o.mode}${o.end === 'image' ? '・首→尾' : o.loop ? '・閉環' : ''}${o.key ? '・去背' : ''}・${o.size}・${o.length} 幀・${o.steps} 步・seed ${o.seed}<br>`
         + `<span class="${j.status === 'error' ? 'bad' : j.status === 'done' ? 'ok' : ''}">${STATUS[j.status] || j.status}</span> ${t}</span>`;
       if (j.status === 'done') {
         const b = document.createElement('button'); b.textContent = loadedJob === j.id ? '已載入' : '載入';
@@ -697,9 +767,10 @@
     if (!gSrc) $('eyeOnly').checked = false;
     eyeUi(); showFRange(); showFrame(0);
     gTrimLast = !!j.opt.loop;
+    $('pvEnd').value = j.opt.loop ? 'start' : 'hold';   // 閉環回開頭；首→尾（脫衣）停在最後
     const w = $('btnWebp');
     if (j.webp) { w.href = j.webp; w.setAttribute('download', `blink_${j.id}.webp`); } else w.removeAttribute('href');
-    const info = [`${j.id}・${j.opt.label ? j.opt.label + '・' : ''}${MODE_NAME[j.opt.mode] || j.opt.mode}${j.opt.loop ? '・閉環' : ''}`];
+    const info = [`${j.id}・${j.opt.label ? j.opt.label + '・' : ''}${MODE_NAME[j.opt.mode] || j.opt.mode}${j.opt.end === 'image' ? '・首→尾' : j.opt.loop ? '・閉環' : ''}`];
     if (j.alpha_frames?.length) info.push('透明（' + (j.key_info || '綠幕去背') + '）');
     else if (j.opt.key) info.push('⚠ ' + (j.key_error || '沒有去背成功，用原始幀'));
     if (j.webp_error) info.push('⚠ WebP 沒包成：' + j.webp_error);

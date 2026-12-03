@@ -22,6 +22,10 @@
 閉環（loop，預設開；2026-12-03 使用者：全身動、沒辦法成為閉環）：
     WanFirstLastFrameToVideo，首幀、尾幀都是原立繪 → 最後一定回到原樣，接得回第一幀。
     關掉＝WanImageToVideo（只給首幀，尾巴停在哪算哪）。
+尾幀另選一張（end="image"；2026-12-03 使用者：可以生成脫衣服的嗎）：
+    首幀＝穿衣服的立繪、尾幀＝同一個人脫光的立繪（遊戲本來就有 undress_* 那一族），中間的動作交給 Wan 補；
+    裸體是 Illustrious 原本畫好的，畫風一致、不用 NSFW LoRA。尾幀照首幀一樣墊底色、裁成同尺寸。
+    end：same＝首尾同一張（閉環，＝舊的 loop=True）／none＝不指定（＝loop=False）／image＝另選一張。
 綠幕去背（key，預設開；2026-12-03 使用者選「直接用動畫＋綠幕去背」）：
     立繪墊 #00ff00 送去算 → 幀抓回來逐幀 cutout.chroma_key → kNNN.png（透明）
     → 再包一個 anim.webp（透明、循環；閉環時去掉跟第一幀一樣的最後一幀）。原始幀 fNNN.png 照留。
@@ -211,20 +215,22 @@ def clamp_opts(o: dict) -> dict:
         seed = secrets.randbelow(2**31 - 2) + 1
     shift = float(o.get("shift") or 5.0)
     shift = max(1.0, min(12.0, shift))
+    end = o.get("end") if o.get("end") in ("same", "none", "image") else ("same" if o.get("loop", True) else "none")
     return {
         "mode": mode, "width": w, "height": h, "size": f"{w}x{h}", "length": length, "steps": steps,
         "seed": seed, "shift": shift, "fps": 16,
         "prompt": (o.get("prompt") or "").strip() or DEFAULT_PROMPT,
         "negative": (o.get("negative") or "").strip() or DEFAULT_NEGATIVE,
         "label": str(o.get("label") or "").strip()[:24],   # 測試器的表情預設名（眨眼／微笑／生氣…），只給紀錄看
-        "loop": bool(o.get("loop", True)),
+        "end": end,
+        "loop": end == "same",
         "key": bool(o.get("key", True)),
         "bg": "#00ff00" if o.get("key", True) else (
             o.get("bg") if re.fullmatch(r"#[0-9a-fA-F]{6}", str(o.get("bg") or "")) else "#808080"),
     }
 
 
-def build_workflow(m: dict[str, str], image_name: str, opt: dict, prefix: str) -> dict:
+def build_workflow(m: dict[str, str], image_name: str, opt: dict, prefix: str, end_name: str = "") -> dict:
     """ComfyUI API 格式（/prompt 吃的那種）。opt 用 clamp_opts 整理過。"""
     steps, mode = opt["steps"], opt["mode"]
     wf: dict = {
@@ -243,7 +249,11 @@ def build_workflow(m: dict[str, str], image_name: str, opt: dict, prefix: str) -
         "15": {"class_type": "VAEDecode", "inputs": {"samples": ["14", 0], "vae": ["4", 0]}},
         "16": {"class_type": "SaveImage", "inputs": {"images": ["15", 0], "filename_prefix": prefix}},
     }
-    if opt.get("loop"):   # 首尾同一張 → 閉環
+    if opt.get("end") == "image" and end_name:   # 尾幀另選一張（例：脫光的立繪）
+        wf["17"] = {"class_type": "LoadImage", "inputs": {"image": end_name}}
+        wf["12"]["class_type"] = LOOP_NODE
+        wf["12"]["inputs"]["end_image"] = ["17", 0]
+    elif opt.get("loop"):   # 首尾同一張 → 閉環
         wf["12"]["class_type"] = LOOP_NODE
         wf["12"]["inputs"]["end_image"] = ["11", 0]
     common = {"cfg": 1.0, "sampler_name": "euler", "scheduler": "simple", "noise_seed": opt["seed"], "steps": steps,
@@ -344,7 +354,8 @@ def prune(out_root: Path, keep: int = KEEP_JOBS) -> int:
     return n
 
 
-def new_job(out_root: Path, opt: dict, src_label: str, src_bytes: bytes, base: str) -> dict:
+def new_job(out_root: Path, opt: dict, src_label: str, src_bytes: bytes, base: str,
+            end_label: str = "", end_bytes: bytes = b"") -> dict:
     jid = time.strftime("%m%d-%H%M%S") + "-" + secrets.token_hex(2)
     job = {
         "id": jid, "status": "queued", "created": time.time(), "started": 0, "finished": 0,
@@ -354,6 +365,9 @@ def new_job(out_root: Path, opt: dict, src_label: str, src_bytes: bytes, base: s
     d = _job_dir(out_root, jid)
     d.mkdir(parents=True, exist_ok=True)
     (d / "src_original.png").write_bytes(src_bytes)
+    if end_bytes:
+        (d / "end_original.png").write_bytes(end_bytes)
+        job["end_src"] = end_label
     JOBS[jid] = job
     _write_meta(out_root, job)
     return job
@@ -453,18 +467,25 @@ async def run_job(out_root: Path, jid: str) -> None:
             lack = [k for k in need if not pr["picked"].get(k)]
             if pr.get("missing_nodes") or lack:
                 raise RuntimeError("顯卡機還缺：" + "；".join(pr["missing"] or lack))
-            if job["opt"].get("loop") and not pr.get("loop_ok"):
-                raise RuntimeError(f"ComfyUI 沒有 {LOOP_NODE}（閉環要用）：更新 ComfyUI，或先把「首尾同一張」關掉")
+            if (job["opt"].get("loop") or job["opt"].get("end") == "image") and not pr.get("loop_ok"):
+                raise RuntimeError(f"ComfyUI 沒有 {LOOP_NODE}（閉環／尾幀要用）：更新 ComfyUI，或把尾幀改成「不指定」")
             job["models"] = {k: pr["picked"][k] for k in need}
             job["gpu"] = pr.get("gpu", "")
             opt = job["opt"]
             img = prepare_image((d / "src_original.png").read_bytes(), opt["width"], opt["height"], opt["bg"])
             (d / "src.png").write_bytes(img)
+            end_img = b""
+            if opt.get("end") == "image":
+                if not (d / "end_original.png").is_file():
+                    raise RuntimeError("選了「尾幀另選一張」但沒有尾幀圖")
+                end_img = prepare_image((d / "end_original.png").read_bytes(), opt["width"], opt["height"], opt["bg"])
+                (d / "end.png").write_bytes(end_img)
             async with comfy.lease("comfy"):
                 async with httpx.AsyncClient(timeout=httpx.Timeout(120, connect=5)) as c:
                     job["status"] = "uploading"
                     name = await _upload(c, base, f"yorozuya_blink_{jid}.png", img)
-                    wf = build_workflow(job["models"], name, opt, f"yorozuya_anim/{jid}")
+                    end_name = await _upload(c, base, f"yorozuya_blink_{jid}_end.png", end_img) if end_img else ""
+                    wf = build_workflow(job["models"], name, opt, f"yorozuya_anim/{jid}", end_name)
                     (d / "workflow.json").write_text(json.dumps(wf, ensure_ascii=False, indent=1), encoding="utf-8")
                     job["status"] = "generating"
                     t_gen = time.time()

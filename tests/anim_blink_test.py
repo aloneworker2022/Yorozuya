@@ -106,6 +106,29 @@ class Loop(unittest.TestCase):
         self.assertNotIn("end_image", wf["12"]["inputs"])
 
 
+class EndFrame(unittest.TestCase):
+    def test_end_modes(self):
+        self.assertEqual(A.clamp_opts({})["end"], "same")
+        self.assertEqual(A.clamp_opts({"loop": False})["end"], "none")
+        o = A.clamp_opts({"end": "image", "loop": True})
+        self.assertEqual((o["end"], o["loop"]), ("image", False))
+        self.assertEqual(A.clamp_opts({"end": "weird", "loop": False})["end"], "none")
+
+    def test_end_image_workflow(self):
+        m, _ = A.pick_models(LISTS)
+        wf = A.build_workflow(m, "start.png", A.clamp_opts({"end": "image"}), "p", "end.png")
+        self.assertEqual(wf["12"]["class_type"], "WanFirstLastFrameToVideo")
+        self.assertEqual(wf["12"]["inputs"]["start_image"], ["11", 0])
+        self.assertEqual(wf["12"]["inputs"]["end_image"], ["17", 0])
+        self.assertEqual(wf["17"]["inputs"]["image"], "end.png")
+
+    def test_none_has_no_end(self):
+        m, _ = A.pick_models(LISTS)
+        wf = A.build_workflow(m, "s.png", A.clamp_opts({"end": "none"}), "p")
+        self.assertEqual(wf["12"]["class_type"], "WanImageToVideo")
+        self.assertNotIn("17", wf)
+
+
 class Key(unittest.TestCase):
     def test_key_forces_green(self):
         self.assertEqual(A.clamp_opts({})["bg"], "#00ff00")
