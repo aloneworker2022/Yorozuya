@@ -39,10 +39,21 @@
   .tabs { display:flex; gap:.4em; flex-wrap:wrap; }
   .tabs button.on { background:var(--acc); color:#1b1020; border-color:var(--acc); }
   pre { background:#15121a; padding:.6em; border-radius:8px; overflow:auto; font-size:.8em; }
+  .small { color:var(--dim); font-size:.85em; }
+  input.txt, textarea { flex:1; min-width:10em; width:100%; background:#15121a; color:var(--ink); border:1px solid #4d4257; border-radius:6px; padding:.4em; font:inherit; }
+  input.wide { width:8em; }
+  select { background:#15121a; color:var(--ink); border:1px solid #4d4257; border-radius:6px; padding:.3em; font:inherit; max-width:100%; }
+  .srcgrid { display:grid; grid-template-columns:repeat(auto-fill, minmax(64px, 1fr)); gap:.4em; max-height:42vh; overflow:auto; }
+  .srcgrid img { width:100%; aspect-ratio:832/1216; object-fit:contain; background:#0d0b10; border:2px solid var(--line); border-radius:6px; cursor:pointer; }
+  .srcgrid img.sel { border-color:var(--acc); }
+  .job { border-top:1px solid var(--line); padding:.4em 0; display:flex; gap:.5em; align-items:center; flex-wrap:wrap; }
+  .job .st { flex:1; min-width:12em; }
+  .job .err { color:#ff8fa8; flex-basis:100%; white-space:pre-wrap; }
+  .ok { color:#8fe3a8; } .bad { color:#ff8fa8; }
 </style>
 </head>
 <body>
-<header><h1>眨眼測試器・半身立繪 5 格</h1><small>Wan 2.2 影片 → 挑 5 格 → 預覽 → 匯出 sheet</small></header>
+<header><h1>眨眼測試器・半身立繪 5 格</h1><small>RP5 送 Wan 2.2 → 顯卡機算 → 幀回 RP5 → 挑 5 格 → 預覽</small></header>
 <main>
 
   <!-- 預覽 -->
@@ -55,7 +66,7 @@
       <button id="btnSlow">慢動作：關</button>
       <button id="btnBg">背景：深</button>
     </div>
-    <div id="status">還沒有圖。先按下面「示範」，或載入影片／sheet／5 張圖。</div>
+    <div id="status">還沒有圖。用下面「RP5 生成」產一段，或載入影片／sheet／5 張圖／示範。</div>
   </section>
 
   <!-- 5 格 -->
@@ -86,13 +97,63 @@
   <section>
     <h2>來源</h2>
     <div class="tabs">
-      <button data-tab="video" class="on">影片（mp4）</button>
+      <button data-tab="gen" class="on">RP5 生成</button>
+      <button data-tab="video">影片（mp4）</button>
       <button data-tab="sheet">Sheet 圖</button>
       <button data-tab="files">5 張圖</button>
       <button data-tab="demo">示範</button>
     </div>
 
-    <div data-pane="video">
+    <!-- RP5 組 Wan 2.2 I2V workflow → 顯卡機算 → 幀抓回 RP5（server/anim_blink.py） -->
+    <div data-pane="gen">
+      <div class="row"><label>ComfyUI</label><input id="gComfy" class="txt" placeholder="空著＝遊戲設定的位址"><button id="gProbe">檢查顯卡機</button></div>
+      <div id="gProbeOut" class="small"></div>
+      <div class="row"><label>選一張半身立繪（新的在前）</label></div>
+      <div id="gSrcs" class="srcgrid"></div>
+      <div class="row"><label class="file">或上傳一張<input type="file" id="gUpload" accept="image/*"></label><span id="gSrcName" class="small"></span></div>
+      <label>Prompt（英文；動作越單純越好）</label>
+      <textarea id="gPrompt" rows="4"></textarea>
+      <div class="row">
+        <label>模式</label>
+        <select id="gMode">
+          <option value="both">high＋low（標準）</option>
+          <option value="low">只用 low（省資源）</option>
+          <option value="cmp">兩種各跑一次（同 seed 比較）</option>
+        </select>
+      </div>
+      <div class="row">
+        <label>幀數</label><input type="number" id="gLen" value="33" min="9" max="81" step="4">
+        <label>尺寸</label><select id="gSize"><option>480x704</option><option>544x800</option><option>416x608</option></select>
+      </div>
+      <div class="row">
+        <label>步數</label><input type="number" id="gSteps" value="0" min="0" max="12"><label class="small">0＝自動（標準 4、只用 low 6）</label>
+      </div>
+      <div class="row">
+        <label>seed</label><input type="number" id="gSeed" value="0" min="0" class="wide"><label class="small">0＝隨機</label>
+      </div>
+      <div class="row"><button class="pri" id="gGo">送出生成</button><span id="gMsg" class="small"></span></div>
+      <h2 style="margin-top:.8em">生成紀錄（點「載入」把幀拿來挑）</h2>
+      <div id="gJobs" class="small">—</div>
+      <div id="gPick" class="hide">
+        <h2 style="margin-top:.8em" id="gPickTitle">挑格</h2>
+        <div style="display:flex;justify-content:center"><canvas id="fThumb" width="240" height="352" style="height:30vh;max-width:100%;background:#0d0b10;border-radius:8px"></canvas></div>
+        <div class="row">
+          <button id="fPrev">◀ 一幀</button>
+          <input type="range" id="fSeek" min="0" max="0" value="0">
+          <button id="fNext">一幀 ▶</button>
+        </div>
+        <div class="row">
+          <span id="fInfo"></span>
+          <button id="fToSlot">放進選取的格</button>
+          <button id="fIn">設起點</button><button id="fOut">設終點</button>
+          <button id="fSpread">起點～終點均分 5 格</button>
+          <button id="fPlay">整段播放</button>
+        </div>
+        <div class="row"><label id="fRange"></label></div>
+      </div>
+    </div>
+
+    <div data-pane="video" class="hide">
       <div class="row"><label class="file">選影片<input type="file" id="fVideo" accept="video/*"></label><label>影片 fps</label><input type="number" id="fps" value="16" min="1" max="60"></div>
       <video id="vid" playsinline muted preload="auto" class="hide"></video>
       <div class="row hide" id="vidCtl">
@@ -373,6 +434,168 @@
     return c;
   }
   $('btnDemo').onclick = () => { [1, 0.45, 0, 0.5, 1].forEach((o, i) => setFrame(i, demoFace(o), '示範')); scheduleAuto(); };
+
+  // ---------- RP5 生成（/api/anim/blink*） ----------
+  const STATUS = { queued: '排隊中', running: '準備中（問顯卡機）', uploading: '上傳立繪', generating: '算圖中', downloading: '抓幀回 RP5', done: '完成', error: '失敗' };
+  const MODE_NAME = { both: 'high＋low', low: '只用 low' };
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  let comfyDefault = '', srcUrl = '', srcData = '', pollT = 0, autoLoad = new Set(), loadedJob = '';
+  let gFrames = [], gIdx = 0, gIn = 0, gOut = 0, gPlaying = 0;
+  async function api(path, body) {
+    const r = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
+    let j = null; try { j = await r.json(); } catch {}
+    if (!r.ok) throw new Error((j && (j.detail || j.error)) || `HTTP ${r.status}`);
+    return j;
+  }
+  const comfyUrl = () => $('gComfy').value.trim() || comfyDefault;
+
+  $('gProbe').onclick = async () => {
+    const o = $('gProbeOut'); o.textContent = '問顯卡機中…';
+    try {
+      const p = await api('/api/anim/blink/probe?comfy_url=' + encodeURIComponent(comfyUrl()));
+      if (!p.reachable) { o.innerHTML = `<span class="bad">✗ ${esc(p.error || '連不上')}</span>`; return; }
+      const lines = [`<span class="ok">✓ 連上 ${esc(p.comfy_url)}</span>　ComfyUI ${esc(p.version || '?')}・${esc(p.gpu || '')} ${p.vram_total_gb || '?'}GB・RAM ${p.ram_total_gb || '?'}GB`];
+      const lab = { high: 'high', low: 'low', te: '文字編碼器', vae: 'VAE', lora_high: 'LoRA high', lora_low: 'LoRA low' };
+      for (const [k, v] of Object.entries(p.picked || {})) lines.push(`${v ? '<span class="ok">✓</span>' : '<span class="bad">✗</span>'} ${lab[k]}：${esc(v || '找不到')}`);
+      if ((p.missing || []).length) lines.push(`<span class="bad">還缺：${p.missing.map(esc).join('；')}</span>`);
+      lines.push(`標準模式 ${p.ready_both ? '<span class="ok">可以跑</span>' : '<span class="bad">不行</span>'}・只用 low ${p.ready_low ? '<span class="ok">可以跑</span>' : '<span class="bad">不行</span>'}`);
+      o.innerHTML = lines.join('<br>');
+    } catch (e) { o.innerHTML = `<span class="bad">✗ ${esc(e.message)}</span>`; }
+  };
+
+  async function loadSources() {
+    try {
+      const s = await api('/api/anim/blink/sources');
+      if (!$('gPrompt').value) $('gPrompt').value = s.defaults?.prompt || '';
+      const g = $('gSrcs'); g.innerHTML = '';
+      if (!s.items.length) g.innerHTML = '<span class="small">RP5 上還沒有半身立繪，用「上傳一張」。</span>';
+      for (const it of s.items) {
+        const im = document.createElement('img');
+        im.src = it.url; im.title = it.name; im.loading = 'lazy';
+        im.onclick = () => { srcUrl = it.url; srcData = ''; g.querySelectorAll('img').forEach(x => x.classList.toggle('sel', x === im)); $('gSrcName').textContent = it.name; };
+        g.appendChild(im);
+      }
+    } catch (e) { $('gSrcs').innerHTML = `<span class="bad">讀不到 RP5（${esc(e.message)}）。這頁要從遊戲伺服器打開。</span>`; }
+  }
+  $('gUpload').onchange = e => {
+    const f = e.target.files[0]; if (!f) return;
+    const rd = new FileReader();
+    rd.onload = () => { srcData = rd.result; srcUrl = ''; $('gSrcs').querySelectorAll('img').forEach(x => x.classList.remove('sel')); $('gSrcName').textContent = '上傳：' + f.name; };
+    rd.readAsDataURL(f);
+  };
+
+  $('gGo').onclick = async () => {
+    if (!srcUrl && !srcData) { $('gMsg').textContent = '先選一張立繪'; return; }
+    const mode = $('gMode').value;
+    let seed = Number($('gSeed').value) || 0;
+    if (mode === 'cmp' && !seed) seed = 1 + Math.floor(Math.random() * 2147483000);
+    const base = { src_url: srcUrl, src_data: srcData, prompt: $('gPrompt').value, size: $('gSize').value,
+      length: Number($('gLen').value) || 33, steps: Number($('gSteps').value) || 0, seed, comfy_url: comfyUrl() };
+    $('gGo').disabled = true; $('gMsg').textContent = '送出中…';
+    try {
+      for (const m of (mode === 'cmp' ? ['both', 'low'] : [mode])) {
+        const j = await api('/api/anim/blink', { ...base, mode: m });
+        autoLoad.add(j.id);
+      }
+      $('gMsg').textContent = '送出了，算好會自動載入。';
+      refreshJobs();
+    } catch (e) { $('gMsg').textContent = '送出失敗：' + e.message; }
+    $('gGo').disabled = false;
+  };
+
+  async function refreshJobs() {
+    clearTimeout(pollT);
+    let items = [];
+    try { items = (await api('/api/anim/blink')).items || []; } catch (e) { $('gJobs').textContent = '讀不到紀錄：' + e.message; return; }
+    const box = $('gJobs'); box.innerHTML = items.length ? '' : '還沒有。';
+    let busy = false;
+    for (const j of items) {
+      const live = !['done', 'error'].includes(j.status);
+      busy = busy || live;
+      const o = j.opt || {};
+      const d = document.createElement('div'); d.className = 'job';
+      const t = j.status === 'done' ? `${j.frames.length} 幀・算 ${j.gen_sec ?? '?'} 秒（全程 ${j.elapsed ?? '?'} 秒）`
+        : live ? `${j.elapsed ? j.elapsed + ' 秒' : ''} ${esc(j.queue || '')}` : '';
+      d.innerHTML = `<span class="st"><b>${esc(j.id)}</b>　${MODE_NAME[o.mode] || o.mode}・${o.size}・${o.length} 幀・${o.steps} 步・seed ${o.seed}<br>`
+        + `<span class="${j.status === 'error' ? 'bad' : j.status === 'done' ? 'ok' : ''}">${STATUS[j.status] || j.status}</span> ${t}</span>`;
+      if (j.status === 'done') {
+        const b = document.createElement('button'); b.textContent = loadedJob === j.id ? '已載入' : '載入';
+        b.onclick = () => loadJob(j); d.appendChild(b);
+      }
+      if (j.error) { const e = document.createElement('div'); e.className = 'err'; e.textContent = j.error; d.appendChild(e); }
+      box.appendChild(d);
+      if (j.status === 'done' && autoLoad.has(j.id)) { autoLoad.delete(j.id); if (!autoLoad.size || !loadedJob) loadJob(j); }
+      if (j.status === 'error') autoLoad.delete(j.id);
+    }
+    if (busy) pollT = setTimeout(refreshJobs, 3000);
+  }
+
+  function loadImgUrl(u) {
+    return new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error('讀不到 ' + u)); im.src = u; });
+  }
+  async function loadJob(j) {
+    status(`載入 ${j.id} 的 ${j.frames.length} 幀…`);
+    try { gFrames = await Promise.all(j.frames.map(loadImgUrl)); } catch (e) { status(e.message); return; }
+    loadedJob = j.id;
+    stage.width = gFrames[0].naturalWidth; stage.height = gFrames[0].naturalHeight;
+    gIn = 0; gOut = gFrames.length - 1;
+    $('fSeek').max = gFrames.length - 1;
+    $('gPick').classList.remove('hide');
+    $('gPickTitle').textContent = `挑格：${j.id}（${MODE_NAME[j.opt.mode] || j.opt.mode}，${gFrames.length} 幀）`;
+    showFRange(); showFrame(0);
+    status(`載入了 ${gFrames.length} 幀。拖到眼睛開始閉的地方「設起點」、張開回來「設終點」，再「均分 5 格」。`);
+    refreshJobs();
+  }
+  function showFrame(i) {
+    if (!gFrames.length) return;
+    clearTimeout(timer); clearInterval(gPlaying); gPlaying = 0; playing = false;
+    gIdx = Math.max(0, Math.min(gFrames.length - 1, i));
+    sctx.clearRect(0, 0, stage.width, stage.height);
+    fit(sctx, gFrames[gIdx], stage.width, stage.height);
+    thumb(gIdx);
+    $('fSeek').value = gIdx;
+    $('fInfo').textContent = `第 ${gIdx} 幀／${gFrames.length - 1}（${(gIdx / 16).toFixed(2)}s）`;
+  }
+  function thumb(i) {
+    const t = $('fThumb'), tc = t.getContext('2d');
+    tc.clearRect(0, 0, t.width, t.height);
+    if (gFrames[i]) fit(tc, gFrames[i], t.width, t.height);
+  }
+  const showFRange = () => { $('fRange').textContent = `起點 第 ${gIn} 幀・終點 第 ${gOut} 幀`; };
+  const frameCanvas = i => toCanvas(gFrames[i]);
+  $('fSeek').oninput = e => showFrame(Number(e.target.value));
+  $('fPrev').onclick = () => showFrame(gIdx - 1);
+  $('fNext').onclick = () => showFrame(gIdx + 1);
+  $('fIn').onclick = () => { gIn = gIdx; showFRange(); };
+  $('fOut').onclick = () => { gOut = gIdx; showFRange(); };
+  $('fToSlot').onclick = () => {
+    if (!gFrames.length) return;
+    setFrame(sel, frameCanvas(gIdx), `#${gIdx}`);
+    sel = Math.min(N - 1, sel + 1); refreshStrip(); scheduleAuto();
+  };
+  $('fSpread').onclick = () => {
+    if (!gFrames.length) return;
+    const a = Math.min(gIn, gOut), b = Math.max(gIn, gOut);
+    for (let i = 0; i < N; i++) { const k = Math.round(a + (b - a) * i / (N - 1)); setFrame(i, frameCanvas(k), `#${k}`); }
+    scheduleAuto();
+  };
+  $('fPlay').onclick = () => {
+    if (!gFrames.length) return;
+    let k = 0; showFrame(0);
+    gPlaying = setInterval(() => {
+      k++;
+      if (k >= gFrames.length) { clearInterval(gPlaying); gPlaying = 0; if (frames.every(Boolean)) { draw(restIdx()); scheduleAuto(); } return; }
+      gIdx = k; sctx.clearRect(0, 0, stage.width, stage.height); fit(sctx, gFrames[k], stage.width, stage.height);
+      thumb(k);
+      $('fSeek').value = k; $('fInfo').textContent = `第 ${k} 幀／${gFrames.length - 1}（${(k / 16).toFixed(2)}s）`;
+    }, 1000 / 16);
+  };
+
+  (async () => {
+    try { comfyDefault = ((await api('/api/save'))?.data?.settings?.comfyUrl || '').trim(); } catch {}
+    $('gComfy').placeholder = comfyDefault ? `空著＝遊戲設定：${comfyDefault}` : '空著＝伺服器預設位址';
+    loadSources(); refreshJobs();
+  })();
 
   refreshStrip(); status();
 })();

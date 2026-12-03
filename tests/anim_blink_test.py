@@ -1,0 +1,104 @@
+"""server/anim_blink.py：挑檔、參數整理、workflow 連線、立繪墊底色。python tests/anim_blink_test.py"""
+import io
+import os
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
+import anim_blink as A  # noqa: E402
+
+LISTS = {
+    "unets": ["Wan2.2-I2V-A14B-HighNoise-Q8_0.gguf", "Wan2.2-I2V-A14B-HighNoise-Q4_K_M.gguf",
+              "Wan2.2-I2V-A14B-LowNoise-Q4_K_M.gguf", "Wan2.2-T2V-A14B-HighNoise-Q4_K_M.gguf"],
+    "text_encoders": ["clip_l.safetensors", "umt5_xxl_fp8_e4m3fn_scaled.safetensors"],
+    "vaes": ["wan2.2_vae.safetensors", "wan_2.1_vae.safetensors"],
+    "loras": ["wan2.2_t2v_lightx2v_4steps_lora_v1.1_high_noise.safetensors",
+              "wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors",
+              "wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors"],
+}
+
+
+class Pick(unittest.TestCase):
+    def test_picks_i2v_q4_and_21_vae(self):
+        m, missing = A.pick_models(LISTS)
+        self.assertEqual(missing, [])
+        self.assertEqual(m["high"], "Wan2.2-I2V-A14B-HighNoise-Q4_K_M.gguf")   # Q4 先於 Q8、不挑 T2V
+        self.assertEqual(m["vae"], "wan_2.1_vae.safetensors")                  # 不挑 5B 的 wan2.2_vae
+        self.assertIn("i2v", m["lora_high"])
+
+    def test_missing_reported(self):
+        m, missing = A.pick_models({**LISTS, "vaes": ["wan2.2_vae.safetensors"], "loras": []})
+        self.assertEqual(m["vae"], "")
+        self.assertEqual(len(missing), 3)
+
+    def test_env_override(self):
+        os.environ["WAN_HIGH"] = "Wan2.2-I2V-A14B-HighNoise-Q8_0.gguf"
+        try:
+            self.assertEqual(A.pick_models(LISTS)[0]["high"], "Wan2.2-I2V-A14B-HighNoise-Q8_0.gguf")
+        finally:
+            del os.environ["WAN_HIGH"]
+
+    def test_combo_formats(self):
+        self.assertEqual(A._combo([["a", "b"], {}]), ["a", "b"])
+        self.assertEqual(A._combo(["COMBO", {"options": ["x"]}]), ["x"])
+        self.assertEqual(A._combo(["STRING", {}]), [])
+
+
+class Opts(unittest.TestCase):
+    def test_clamp(self):
+        o = A.clamp_opts({"length": 30, "size": "nope", "mode": "weird", "seed": 0, "bg": "red"})
+        self.assertEqual(o["length"], 29)
+        self.assertEqual((o["width"], o["height"]), (480, 704))
+        self.assertEqual(o["mode"], "both")
+        self.assertEqual(o["steps"], 4)
+        self.assertGreater(o["seed"], 0)
+        self.assertEqual(o["bg"], "#808080")
+        self.assertEqual(A.clamp_opts({"mode": "low"})["steps"], 6)
+        self.assertEqual(A.clamp_opts({"length": 500})["length"], 81)
+        for w, h in A.SIZES.values():
+            self.assertEqual((w % 16, h % 16), (0, 0))
+
+
+class Workflow(unittest.TestCase):
+    def _links_ok(self, wf):
+        for nid, n in wf.items():
+            for v in n["inputs"].values():
+                if isinstance(v, list) and len(v) == 2 and isinstance(v[0], str):
+                    self.assertIn(v[0], wf, f"{nid} 連到不存在的節點 {v}")
+
+    def test_both(self):
+        m, _ = A.pick_models(LISTS)
+        wf = A.build_workflow(m, "x.png", A.clamp_opts({"mode": "both", "seed": 7}), "p")
+        self._links_ok(wf)
+        hi, lo = wf["13"]["inputs"], wf["14"]["inputs"]
+        self.assertEqual((hi["start_at_step"], hi["end_at_step"]), (0, 2))
+        self.assertEqual(hi["return_with_leftover_noise"], "enable")
+        self.assertEqual((lo["start_at_step"], lo["add_noise"]), (2, "disable"))
+        self.assertEqual(lo["latent_image"], ["13", 0])
+        self.assertEqual(wf["3"]["inputs"]["type"], "wan")
+
+    def test_low_only(self):
+        m, _ = A.pick_models(LISTS)
+        wf = A.build_workflow(m, "x.png", A.clamp_opts({"mode": "low"}), "p")
+        self._links_ok(wf)
+        self.assertNotIn("1", wf)
+        self.assertNotIn("13", wf)
+        lo = wf["14"]["inputs"]
+        self.assertEqual((lo["start_at_step"], lo["add_noise"], lo["steps"]), (0, "enable", 6))
+
+
+class Image(unittest.TestCase):
+    def test_prepare_flattens_and_resizes(self):
+        from PIL import Image as I
+        src = I.new("RGBA", (832, 1216), (0, 0, 0, 0))
+        buf = io.BytesIO()
+        src.save(buf, "PNG")
+        out = I.open(io.BytesIO(A.prepare_image(buf.getvalue(), 480, 704, "#808080")))
+        self.assertEqual(out.size, (480, 704))
+        self.assertEqual(out.mode, "RGB")
+        self.assertEqual(out.getpixel((10, 10)), (128, 128, 128))
+
+
+if __name__ == "__main__":
+    unittest.main()

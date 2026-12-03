@@ -49,6 +49,7 @@ import sdtags
 import sim
 import summon_queue
 import shop_banner
+import anim_blink
 
 ROOT = Path(__file__).resolve().parent.parent
 DB_PATH = ROOT / "data" / "game.db"
@@ -3403,6 +3404,88 @@ def shop_try_get(key: str):
     if not st:
         raise HTTPException(404, "找不到這張（伺服器重開或被清掉了）")
     return st
+
+
+# 2026-12-03 半身立繪眨眼試生（/test_blink/「RP5 生成」）：RP5 組 Wan 2.2 I2V workflow 送顯卡機，幀抓回 assets/anim_test/<job>/。
+# 還沒接進遊戲；不動立繪、不動存檔。細節見 server/anim_blink.py。
+ANIM_TEST_DIR = ASSETS_DIR / "anim_test"
+_ANIM_TASKS: set = set()
+
+
+class AnimBlinkIn(BaseModel):
+    src_url: str = ""        # /assets/portraits/<id>_half.png 之類
+    src_data: str = ""       # 或直接傳圖（data:image/png;base64,…）
+    prompt: str = ""
+    negative: str = ""
+    mode: str = "both"       # both ＝ high＋low；low ＝ 只用 low
+    size: str = "480x704"
+    length: int = 33
+    steps: int = 0           # 0 ＝ both 4 步、low 6 步
+    seed: int = 0
+    shift: float = 5.0
+    bg: str = "#808080"
+    comfy_url: str = ""
+
+
+@app.get("/api/anim/blink/probe")
+async def anim_blink_probe(comfy_url: str = ""):
+    comfy.note_comfy_url(comfy_url)
+    return await anim_blink.probe(comfy_url)
+
+
+@app.get("/api/anim/blink/sources")
+def anim_blink_sources():
+    """可以拿來試的半身立繪（新的在前）。"""
+    out = []
+    if PORTRAIT_DIR.is_dir():
+        files = sorted(PORTRAIT_DIR.glob("*_half*.png"), key=lambda p: p.stat().st_mtime, reverse=True)
+        for p in files[:80]:
+            out.append({"url": f"/assets/portraits/{p.name}?t={int(p.stat().st_mtime)}", "name": p.stem})
+    return {"items": out, "defaults": {"prompt": anim_blink.DEFAULT_PROMPT, "negative": anim_blink.DEFAULT_NEGATIVE,
+                                       "sizes": list(anim_blink.SIZES)}}
+
+
+@app.post("/api/anim/blink")
+async def anim_blink_submit(body: AnimBlinkIn):
+    data = b""
+    label = ""
+    if body.src_data.strip():
+        try:
+            data = base64.b64decode(body.src_data.split(",", 1)[-1], validate=False)
+        except Exception:
+            raise HTTPException(400, "上傳的圖讀不懂")
+        label = "上傳的圖"
+    elif body.src_url.strip():
+        p = _asset_path(body.src_url)
+        if not p:
+            raise HTTPException(404, "找不到這張立繪")
+        data = p.read_bytes()
+        label = body.src_url.split("?")[0]
+    if not data:
+        raise HTTPException(400, "沒有選立繪")
+    if len(data) > 20 * 2**20:
+        raise HTTPException(413, "圖太大（上限 20MB）")
+    comfy.note_comfy_url(body.comfy_url)
+    base = (body.comfy_url or comfy.comfy_url()).strip().rstrip("/")
+    opt = anim_blink.clamp_opts(body.model_dump())
+    job = anim_blink.new_job(ANIM_TEST_DIR, opt, label, data, base)
+    t = asyncio.create_task(anim_blink.run_job(ANIM_TEST_DIR, job["id"]))
+    _ANIM_TASKS.add(t)
+    t.add_done_callback(_ANIM_TASKS.discard)
+    return anim_blink.public(job)
+
+
+@app.get("/api/anim/blink")
+def anim_blink_list():
+    return {"items": anim_blink.list_jobs(ANIM_TEST_DIR)}
+
+
+@app.get("/api/anim/blink/{job_id}")
+def anim_blink_get(job_id: str):
+    j = anim_blink.get_job(ANIM_TEST_DIR, job_id)
+    if not j:
+        raise HTTPException(404, "找不到這段（被清掉了？）")
+    return j
 
 
 def _gen_endpoint_for(provider: str | None, endpoint: str) -> str:
