@@ -442,7 +442,10 @@
   let comfyDefault = '', srcUrl = '', srcData = '', pollT = 0, autoLoad = new Set(), loadedJob = '';
   let gFrames = [], gIdx = 0, gIn = 0, gOut = 0, gPlaying = 0;
   async function api(path, body) {
-    const r = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
+    let r;
+    try { r = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}); }
+    catch { throw new Error('連不上 RP5 伺服器（uvicorn 沒在跑，或還沒重啟）'); }
+    if (r.status === 404 && /\/api\/anim\//.test(path)) throw new Error('RP5 還是舊版程式（git pull 後要重啟 uvicorn）');
     let j = null; try { j = await r.json(); } catch {}
     if (!r.ok) throw new Error((j && (j.detail || j.error)) || `HTTP ${r.status}`);
     return j;
