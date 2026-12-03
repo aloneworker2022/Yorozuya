@@ -439,12 +439,19 @@
   const STATUS = { queued: '排隊中', running: '準備中（問顯卡機）', uploading: '上傳立繪', generating: '算圖中', downloading: '抓幀回 RP5', done: '完成', error: '失敗' };
   const MODE_NAME = { both: 'high＋low', low: '只用 low' };
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-  let comfyDefault = '', srcUrl = '', srcData = '', pollT = 0, autoLoad = new Set(), loadedJob = '';
+  let comfyDefault = '', srcUrl = '', srcData = '', pollT = 0, loadedJob = '', srcOk = false, refreshing = false, refreshAgain = false;
+  // 切 App 時手機會砍掉連線、甚至整頁重載：送出的編號記在 localStorage，回來還認得「算好要自動載入」的那幾段。
+  const AL = 'yoro_test_blink_autoload';
+  const autoLoad = new Set((() => { try { return JSON.parse(localStorage.getItem(AL) || '[]'); } catch { return []; } })());
+  const saveAutoLoad = () => { try { localStorage.setItem(AL, JSON.stringify([...autoLoad])); } catch {} };
+  let hiddenAt = 0;
+  const CUT = '剛才切到別的 App，手機把連線斷了（RP5 那邊照樣在算），回來會自動接上';
   let gFrames = [], gIdx = 0, gIn = 0, gOut = 0, gPlaying = 0;
   async function api(path, body) {
     let r;
+    const t0 = Date.now();
     try { r = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}); }
-    catch { throw new Error('連不上 RP5 伺服器（uvicorn 沒在跑，或還沒重啟）'); }
+    catch { const e = new Error(document.hidden || hiddenAt >= t0 ? CUT : '連不上 RP5 伺服器（uvicorn 沒在跑，或還沒重啟）'); e.cut = e.message === CUT; throw e; }
     if (r.status === 404 && /\/api\/anim\//.test(path)) throw new Error('RP5 還是舊版程式（git pull 後要重啟 uvicorn）');
     let j = null; try { j = await r.json(); } catch {}
     if (!r.ok) throw new Error((j && (j.detail || j.error)) || `HTTP ${r.status}`);
@@ -463,7 +470,7 @@
       if ((p.missing || []).length) lines.push(`<span class="bad">還缺：${p.missing.map(esc).join('；')}</span>`);
       lines.push(`標準模式 ${p.ready_both ? '<span class="ok">可以跑</span>' : '<span class="bad">不行</span>'}・只用 low ${p.ready_low ? '<span class="ok">可以跑</span>' : '<span class="bad">不行</span>'}`);
       o.innerHTML = lines.join('<br>');
-    } catch (e) { o.innerHTML = `<span class="bad">✗ ${esc(e.message)}</span>`; }
+    } catch (e) { o.innerHTML = `<span class="bad">✗ ${esc(e.cut ? '剛才切到別的 App，連線被手機斷了，再按一次就好' : e.message)}</span>`; }
   };
 
   async function loadSources() {
@@ -478,6 +485,7 @@
         im.onclick = () => { srcUrl = it.url; srcData = ''; g.querySelectorAll('img').forEach(x => x.classList.toggle('sel', x === im)); $('gSrcName').textContent = it.name; };
         g.appendChild(im);
       }
+      srcOk = true;
     } catch (e) { $('gSrcs').innerHTML = `<span class="bad">讀不到 RP5（${esc(e.message)}）。這頁要從遊戲伺服器打開。</span>`; }
   }
   $('gUpload').onchange = e => {
@@ -498,18 +506,35 @@
     try {
       for (const m of (mode === 'cmp' ? ['both', 'low'] : [mode])) {
         const j = await api('/api/anim/blink', { ...base, mode: m });
-        autoLoad.add(j.id);
+        autoLoad.add(j.id); saveAutoLoad();
       }
-      $('gMsg').textContent = '送出了，算好會自動載入。';
-      refreshJobs();
-    } catch (e) { $('gMsg').textContent = '送出失敗：' + e.message; }
+      $('gMsg').textContent = '送出了，算好會自動載入。可以切去別的 App，RP5 照樣在算。';
+    } catch (e) {
+      $('gMsg').textContent = e.cut ? '送出時切出去了，連線被手機斷掉：看下面紀錄有沒有出現，有的話它照樣在算，好了按「載入」。' : '送出失敗：' + e.message;
+    }
+    refreshJobs();
     $('gGo').disabled = false;
   };
 
   async function refreshJobs() {
+    if (refreshing) { refreshAgain = true; return; }
+    refreshing = true;
+    try { await refreshJobsOnce(); } finally {
+      refreshing = false;
+      if (refreshAgain) { refreshAgain = false; refreshJobs(); }
+    }
+  }
+  async function refreshJobsOnce() {
     clearTimeout(pollT);
     let items = [];
-    try { items = (await api('/api/anim/blink')).items || []; } catch (e) { $('gJobs').textContent = '讀不到紀錄：' + e.message; return; }
+    try { items = (await api('/api/anim/blink')).items || []; } catch (e) {
+      // 連線斷了不放棄：留著舊的列表，3 秒後再問（切回來也會馬上問）
+      let n = $('gJobsNote');
+      if (!n) { n = document.createElement('div'); n.id = 'gJobsNote'; n.className = 'bad'; $('gJobs').prepend(n); }
+      n.textContent = (e.cut ? '切出去時連線斷了，' : '讀不到紀錄（' + e.message + '），') + '重試中…';
+      pollT = setTimeout(refreshJobs, 3000);
+      return;
+    }
     const box = $('gJobs'); box.innerHTML = items.length ? '' : '還沒有。';
     let busy = false;
     for (const j of items) {
@@ -527,9 +552,11 @@
       }
       if (j.error) { const e = document.createElement('div'); e.className = 'err'; e.textContent = j.error; d.appendChild(e); }
       box.appendChild(d);
-      if (j.status === 'done' && autoLoad.has(j.id)) { autoLoad.delete(j.id); if (!autoLoad.size || !loadedJob) loadJob(j); }
-      if (j.status === 'error') autoLoad.delete(j.id);
+      if (j.status === 'done' && autoLoad.has(j.id)) { autoLoad.delete(j.id); saveAutoLoad(); if (!autoLoad.size || !loadedJob) loadJob(j); }
+      if (j.status === 'error' && autoLoad.delete(j.id)) saveAutoLoad();
     }
+    for (const id of [...autoLoad]) if (!items.some(j => j.id === id)) autoLoad.delete(id);   // 被清掉的
+    saveAutoLoad();
     if (busy) pollT = setTimeout(refreshJobs, 3000);
   }
 
@@ -538,7 +565,8 @@
   }
   async function loadJob(j) {
     status(`載入 ${j.id} 的 ${j.frames.length} 幀…`);
-    try { gFrames = await Promise.all(j.frames.map(loadImgUrl)); } catch (e) { status(e.message); return; }
+    try { gFrames = await Promise.all(j.frames.map(loadImgUrl)); }
+    catch (e) { status(document.hidden || hiddenAt ? '載幀時切出去被打斷了，按紀錄裡的「載入」再試一次。' : e.message); return; }
     loadedJob = j.id;
     stage.width = gFrames[0].naturalWidth; stage.height = gFrames[0].naturalHeight;
     gIn = 0; gOut = gFrames.length - 1;
@@ -599,6 +627,11 @@
     $('gComfy').placeholder = comfyDefault ? `空著＝遊戲設定：${comfyDefault}` : '空著＝伺服器預設位址';
     loadSources(); refreshJobs();
   })();
+  // 切回來：馬上重問紀錄（和立繪清單，如果剛才沒讀到）
+  const wake = () => { if (document.hidden) return; refreshJobs(); if (!srcOk) loadSources(); };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) hiddenAt = Date.now(); else wake(); });
+  window.addEventListener('pageshow', wake);
+  window.addEventListener('online', wake);
 
   refreshStrip(); status();
 })();
