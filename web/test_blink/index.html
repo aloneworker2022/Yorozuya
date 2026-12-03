@@ -53,7 +53,7 @@
 </style>
 </head>
 <body>
-<header><h1>眨眼測試器・半身立繪 5 格</h1><small>① 生成 → ② 紀錄 → ③ 挑格 → ④ 5 格 → ⑤ 預覽</small></header>
+<header><h1>眨眼測試器・半身立繪 5 格</h1><small>① 生成 → ② 紀錄 → ③ 預覽（整段動畫）｜要做 5 格：④ 挑格 → ⑤ 5 格</small></header>
 <main>
 
   <!-- ① 來源 -->
@@ -77,6 +77,7 @@
       <label>Prompt（英文；動作越單純越好）</label>
       <textarea id="gPrompt" rows="4"></textarea>
       <div class="row"><label><input type="checkbox" id="gLoop" checked> 首尾同一張（閉環：最後一定回到原立繪）</label></div>
+      <div class="row"><label><input type="checkbox" id="gKey" checked> 綠幕去背（透明，跟立繪一樣；RP5 算完逐幀摳）</label></div>
       <div class="row">
         <label>模式</label>
         <select id="gMode">
@@ -138,9 +139,41 @@
     <div id="gJobs" class="small">—</div>
   </section>
 
-  <!-- ③ 挑格 -->
+  <!-- ③ 預覽 -->
+  <section id="s5">
+    <h2>③ 預覽</h2>
+    <div class="row">
+      <label>播</label>
+      <select id="pvMode">
+        <option value="anim">整段動畫（直接用）</option>
+        <option value="five">5 格眨眼（④⑤ 做的）</option>
+      </select>
+      <span id="fpsRow"><label>速度</label><input type="number" id="aFps" value="16" min="4" max="30"><label>fps</label></span>
+    </div>
+    <div class="row">
+      <label>每次播完停</label><input type="number" id="gapMin" min="0.3" step="0.1" value="2"><label>～</label><input type="number" id="gapMax" min="0.3" step="0.1" value="5"><label>秒</label>
+      <label>・連播兩次機率</label><input type="number" id="dbl" min="0" max="100" value="15"><label>%</label>
+    </div>
+    <div id="stageWrap" class="bg-dark"><canvas id="stage" width="480" height="640"></canvas></div>
+    <div class="row">
+      <button class="pri" id="btnBlink">眨一下</button>
+      <button id="btnAuto">自動播：開</button>
+      <button id="btnSlow">慢動作：關</button>
+      <button id="btnBg">背景：深</button>
+    </div>
+    <div id="status">還沒有圖。從 ① 開始。</div>
+    <div id="pvInfo" class="small"></div>
+    <div class="row">
+      <a id="btnWebp" class="hide" download><button>下載動畫 WebP（透明、循環）</button></a>
+      <button id="btnExport" disabled>下載 5 格 sheet PNG（5×1）</button>
+      <button id="btnJson" disabled>顯示設定 JSON</button>
+    </div>
+    <pre id="json" class="hide"></pre>
+  </section>
+
+  <!-- ④ 挑格 -->
   <section id="gPick" class="hide">
-    <h2 id="gPickTitle">③ 挑格</h2>
+    <h2 id="gPickTitle">④ 挑 5 格（要做 5 格眨眼才需要）</h2>
     <div style="display:flex;justify-content:center"><canvas id="fThumb" width="240" height="352" style="height:34vh;max-width:100%;background:#0d0b10;border-radius:8px;touch-action:none"></canvas></div>
     <div class="row">
       <button id="fPrev">◀ 一幀</button>
@@ -149,7 +182,7 @@
     </div>
     <div class="row"><span id="fInfo"></span><button id="fPlay">整段播放</button></div>
     <div class="row">
-      <label><input type="checkbox" id="eyeOnly" checked> 只留眼睛（貼回原立繪，身體不動）</label>
+      <label><input type="checkbox" id="eyeOnly"> 只留眼睛（貼回原立繪，身體不動）</label>
     </div>
     <div class="row" id="eyeRow">
       <span class="small">在上面小圖用手指拉出粉紅框＝眼睛範圍（框大一點，含眉毛）。</span>
@@ -164,9 +197,9 @@
     <div class="row"><label id="fRange"></label></div>
   </section>
 
-  <!-- ④ 5 格 -->
+  <!-- ⑤ 5 格 -->
   <section id="s4">
-    <h2>④ 5 格（點一格＝選它；下面數字＝這格停幾毫秒）</h2>
+    <h2>⑤ 5 格（點一格＝選它；下面數字＝這格停幾毫秒）</h2>
     <div id="strip"></div>
     <div class="row">
       <label>播放順序</label>
@@ -177,29 +210,11 @@
     </div>
     <div class="row">
       <label>平常停在第</label><input type="number" id="rest" min="1" max="5" value="1"><label>格</label>
-      <label>・間隔</label><input type="number" id="gapMin" min="0.3" step="0.1" value="2"><label>～</label><input type="number" id="gapMax" min="0.3" step="0.1" value="5"><label>秒</label>
-      <label>・連眨機率</label><input type="number" id="dbl" min="0" max="100" value="15"><label>%</label>
+      <label class="small">（停多久、連眨機率在 ③ 設）</label>
     </div>
     <div class="row"><button id="btnPreset">眨眼預設時間</button></div>
   </section>
 
-  <!-- ⑤ 預覽 -->
-  <section id="s5">
-    <h2>⑤ 預覽</h2>
-    <div id="stageWrap" class="bg-dark"><canvas id="stage" width="480" height="640"></canvas></div>
-    <div class="row">
-      <button class="pri" id="btnBlink">眨一下</button>
-      <button id="btnAuto">自動眨眼：開</button>
-      <button id="btnSlow">慢動作：關</button>
-      <button id="btnBg">背景：深</button>
-    </div>
-    <div id="status">還沒有圖。從 ① 開始。</div>
-    <div class="row">
-      <button id="btnExport" disabled>下載 sheet PNG（5×1）</button>
-      <button id="btnJson" disabled>顯示設定 JSON</button>
-    </div>
-    <pre id="json" class="hide"></pre>
-  </section>
 
 </main>
 <script>
@@ -219,7 +234,7 @@
   // ---------- 設定存取 ----------
   function saveCfg() {
     const cfg = { ms: frames.map((f, i) => f ? f.ms : msOf(i)), order: $('order').value, rest: $('rest').value,
-      gapMin: $('gapMin').value, gapMax: $('gapMax').value, dbl: $('dbl').value, fps: $('fps').value };
+      gapMin: $('gapMin').value, gapMax: $('gapMax').value, dbl: $('dbl').value, fps: $('fps').value, aFps: $('aFps').value };
     try { localStorage.setItem(LS, JSON.stringify(cfg)); } catch {}
   }
   let savedMs = PRESET_MS.slice();
@@ -227,7 +242,7 @@
     const c = JSON.parse(localStorage.getItem(LS) || 'null');
     if (c) {
       if (Array.isArray(c.ms) && c.ms.length === N) savedMs = c.ms.map(Number);
-      for (const k of ['order', 'rest', 'gapMin', 'gapMax', 'dbl', 'fps']) if (c[k] != null) $(k).value = c[k];
+      for (const k of ['order', 'rest', 'gapMin', 'gapMax', 'dbl', 'fps', 'aFps']) if (c[k] != null) $(k).value = c[k];
     }
   } catch {}
   const msOf = i => Math.max(10, Number(document.querySelector(`#ms${i}`)?.value) || savedMs[i] || 50);
@@ -261,9 +276,10 @@
   }
   function setFrame(i, canvas, note = '') {
     frames[i] = { canvas, ms: msOf(i), note };
-    if (i === 0 || !frames.some((f, k) => f && k !== i)) { stage.width = canvas.width; stage.height = canvas.height; }
+    if (previewMode !== 'five' && !rebuilding) setMode('five');
+    if (previewMode === 'five' && (i === 0 || !frames.some((f, k) => f && k !== i))) { stage.width = canvas.width; stage.height = canvas.height; }
     refreshStrip();
-    if (!playing) draw(restIdx());
+    if (!playing) showRest();
     status();
   }
   function draw(i) {
@@ -274,8 +290,10 @@
     for (let k = 0; k < N; k++) strip.children[k].classList.toggle('playing', playing && k === i);
   }
   function status(msg) {
+    if (msg) { $('status').textContent = msg; return; }
+    if (previewMode === 'anim') { const n = animFrames().length; $('status').textContent = n ? `整段動畫 ${n} 幀（${stage.width}×${stage.height}）。${auto ? '自動播放中。' : ''}` : '還沒有動畫。從 ① 開始。'; return; }
     const n = frames.filter(Boolean).length;
-    $('status').textContent = msg || (n < N ? `已放 ${n}/5 格。` : `5 格都有了（${stage.width}×${stage.height}）。${auto ? '自動眨眼中。' : ''}`);
+    $('status').textContent = n < N ? `已放 ${n}/5 格。` : `5 格都有了（${stage.width}×${stage.height}）。${auto ? '自動眨眼中。' : ''}`;
   }
 
   // ---------- 播放 ----------
@@ -283,15 +301,53 @@
   function sequence() {
     return $('order').value === 'pingpong' ? [0, 1, 2, 1, 0] : [0, 1, 2, 3, 4];
   }
+  // 預覽兩種：anim＝RP5 那段整段幀直接播（閉環時去掉跟第一幀一樣的最後一幀）；five＝④⑤ 做的 5 格
+  let previewMode = 'five', rebuilding = false, gTrimLast = false;
+  const animFrames = () => (gTrimLast && gFrames.length > 2 ? gFrames.slice(0, -1) : gFrames);
+  const ready = () => (previewMode === 'anim' ? animFrames().length > 1 : frames.every(Boolean));
+  function showRest() {
+    if (previewMode === 'anim') {
+      const f = animFrames()[0];
+      sctx.clearRect(0, 0, stage.width, stage.height);
+      if (f) fit(sctx, f, stage.width, stage.height);
+    } else draw(restIdx());
+  }
+  function setMode(m) {
+    previewMode = m; $('pvMode').value = m;
+    clearTimeout(timer); playing = false;
+    const f = m === 'anim' ? animFrames()[0] : frames.find(Boolean)?.canvas;
+    if (f) { stage.width = f.naturalWidth || f.width; stage.height = f.naturalHeight || f.height; }
+    $('fpsRow').classList.toggle('hide', m !== 'anim');
+    $('btnWebp').classList.toggle('hide', m !== 'anim' || !$('btnWebp').getAttribute('href'));
+    $('btnExport').classList.toggle('hide', m === 'anim'); $('btnJson').classList.toggle('hide', m === 'anim');
+    if (m === 'anim') $('json').classList.add('hide');
+    $('btnBlink').textContent = m === 'anim' ? '播一次' : '眨一下';
+    showRest(); status(); scheduleAuto();
+  }
+  $('pvMode').onchange = e => setMode(e.target.value);
+  function animPlay(times) {
+    const fs = animFrames();
+    clearTimeout(timer); playing = true;
+    const total = fs.length * times;
+    let k = 0;
+    const step = () => {
+      if (k >= total) { playing = false; showRest(); scheduleAuto(); return; }
+      const f = fs[k++ % fs.length];
+      sctx.clearRect(0, 0, stage.width, stage.height); fit(sctx, f, stage.width, stage.height);
+      timer = setTimeout(step, 1000 / Math.max(1, Number($('aFps').value) || 16) * (slow ? 8 : 1));
+    };
+    step();
+  }
   function blink(times = 1) {
-    if (!frames.every(Boolean)) { status('5 格還沒放滿，不能播。'); return; }
+    if (!ready()) { status(previewMode === 'anim' ? '還沒有動畫。' : '5 格還沒放滿，不能播。'); return; }
+    if (previewMode === 'anim') { animPlay(times); return; }
     clearTimeout(timer);
     playing = true;
     let seq = sequence();
     for (let t = 1; t < times; t++) seq = seq.concat(sequence().slice(1));
     let k = 0;
     const step = () => {
-      if (k >= seq.length) { playing = false; draw(restIdx()); scheduleAuto(); return; }
+      if (k >= seq.length) { playing = false; showRest(); scheduleAuto(); return; }
       const i = seq[k++];
       draw(i);
       timer = setTimeout(step, frames[i].ms * (slow ? 8 : 1));
@@ -300,21 +356,21 @@
   }
   function scheduleAuto() {
     clearTimeout(timer);
-    if (!auto || !frames.every(Boolean)) return;
+    if (!auto || !ready()) return;
     const a = Number($('gapMin').value) || 2, b = Math.max(a, Number($('gapMax').value) || 5);
     const wait = (a + Math.random() * (b - a)) * 1000;
     timer = setTimeout(() => blink(Math.random() * 100 < (Number($('dbl').value) || 0) ? 2 : 1), wait);
   }
 
   $('btnBlink').onclick = () => blink(1);
-  $('btnAuto').onclick = () => { auto = !auto; $('btnAuto').textContent = `自動眨眼：${auto ? '開' : '關'}`; if (!playing) scheduleAuto(); status(); };
+  $('btnAuto').onclick = () => { auto = !auto; $('btnAuto').textContent = `自動播：${auto ? '開' : '關'}`; if (!playing) scheduleAuto(); status(); };
   $('btnSlow').onclick = () => { slow = !slow; $('btnSlow').textContent = `慢動作：${slow ? '開（×8）' : '關'}`; };
   $('btnBg').onclick = () => {
     $('stageWrap').classList.remove(BGS[bgIdx][0]); bgIdx = (bgIdx + 1) % BGS.length;
     $('stageWrap').classList.add(BGS[bgIdx][0]); $('btnBg').textContent = `背景：${BGS[bgIdx][1]}`;
   };
   $('btnPreset').onclick = () => { PRESET_MS.forEach((v, i) => { $('ms' + i).value = v; if (frames[i]) frames[i].ms = v; }); saveCfg(); };
-  for (const id of ['order', 'rest', 'gapMin', 'gapMax', 'dbl', 'fps']) $(id).addEventListener('change', () => { saveCfg(); if (!playing) { draw(restIdx()); scheduleAuto(); } });
+  for (const id of ['order', 'rest', 'gapMin', 'gapMax', 'dbl', 'fps', 'aFps']) $(id).addEventListener('change', () => { saveCfg(); if (!playing) { showRest(); scheduleAuto(); } });
 
   // ---------- 匯出 ----------
   $('btnExport').onclick = () => {
@@ -453,7 +509,7 @@
   $('btnDemo').onclick = () => { [1, 0.45, 0, 0.5, 1].forEach((o, i) => setFrame(i, demoFace(o), '示範')); scheduleAuto(); };
 
   // ---------- RP5 生成（/api/anim/blink*） ----------
-  const STATUS = { queued: '排隊中', running: '準備中（問顯卡機）', uploading: '上傳立繪', generating: '算圖中', downloading: '抓幀回 RP5', done: '完成', error: '失敗' };
+  const STATUS = { queued: '排隊中', running: '準備中（問顯卡機）', uploading: '上傳立繪', generating: '算圖中', downloading: '抓幀回 RP5', keying: '綠幕去背中', done: '完成', error: '失敗' };
   const MODE_NAME = { both: 'high＋low', low: '只用 low' };
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   let comfyDefault = '', srcUrl = '', srcData = '', pollT = 0, loadedJob = '', srcOk = false, refreshing = false, refreshAgain = false;
@@ -518,7 +574,7 @@
     let seed = Number($('gSeed').value) || 0;
     if (mode === 'cmp' && !seed) seed = 1 + Math.floor(Math.random() * 2147483000);
     const base = { src_url: srcUrl, src_data: srcData, prompt: $('gPrompt').value, size: $('gSize').value,
-      length: Number($('gLen').value) || 33, steps: Number($('gSteps').value) || 0, seed, loop: $('gLoop').checked, comfy_url: comfyUrl() };
+      length: Number($('gLen').value) || 33, steps: Number($('gSteps').value) || 0, seed, loop: $('gLoop').checked, key: $('gKey').checked, comfy_url: comfyUrl() };
     $('gGo').disabled = true; $('gMsg').textContent = '送出中…';
     try {
       for (const m of (mode === 'cmp' ? ['both', 'low'] : [mode])) {
@@ -561,8 +617,8 @@
       const o = j.opt || {};
       const d = document.createElement('div'); d.className = 'job';
       const t = j.status === 'done' ? `${j.frames.length} 幀・算 ${j.gen_sec ?? '?'} 秒（全程 ${j.elapsed ?? '?'} 秒）`
-        : live ? `${j.elapsed ? j.elapsed + ' 秒' : ''} ${esc(j.queue || '')}` : '';
-      d.innerHTML = `<span class="st"><b>${esc(j.id)}</b>　${MODE_NAME[o.mode] || o.mode}${o.loop ? '・閉環' : ''}・${o.size}・${o.length} 幀・${o.steps} 步・seed ${o.seed}<br>`
+        : live ? `${j.elapsed ? j.elapsed + ' 秒' : ''} ${esc(j.queue || '')}${j.status === 'keying' ? ` ${(j.keyed ?? 0) + 1}/${j.frames.length}` : ''}` : '';
+      d.innerHTML = `<span class="st"><b>${esc(j.id)}</b>　${MODE_NAME[o.mode] || o.mode}${o.loop ? '・閉環' : ''}${o.key ? '・去背' : ''}・${o.size}・${o.length} 幀・${o.steps} 步・seed ${o.seed}<br>`
         + `<span class="${j.status === 'error' ? 'bad' : j.status === 'done' ? 'ok' : ''}">${STATUS[j.status] || j.status}</span> ${t}</span>`;
       if (j.status === 'done') {
         const b = document.createElement('button'); b.textContent = loadedJob === j.id ? '已載入' : '載入';
@@ -592,18 +648,27 @@
     status(`載入 ${j.id} 的 ${j.frames.length} 幀…`);
     let src = null;
     try {
-      [gFrames, src] = await Promise.all([Promise.all(j.frames.map(loadImgUrl)), loadImgUrl(j.url + 'src_original.png').catch(() => null)]);
+      const list = (j.alpha_frames && j.alpha_frames.length) ? j.alpha_frames : j.frames;
+      [gFrames, src] = await Promise.all([Promise.all(list.map(loadImgUrl)), loadImgUrl(j.url + 'src_original.png').catch(() => null)]);
     } catch (e) { status(document.hidden || hiddenAt ? '載幀時切出去被打斷了，按紀錄裡的「載入」再試一次。' : e.message); return; }
     gSrc = src;
     loadedJob = j.id;
     gIn = 0; gOut = gFrames.length - 1;
     $('fSeek').max = gFrames.length - 1;
     $('gPick').classList.remove('hide');
-    $('gPickTitle').textContent = `③ 挑格：${j.id}（${MODE_NAME[j.opt.mode] || j.opt.mode}${j.opt.loop ? '・閉環' : ''}，${gFrames.length} 幀）`;
+    $('gPickTitle').textContent = `④ 挑 5 格：${j.id}（${gFrames.length} 幀；要做 5 格眨眼才需要）`;
     if (!gSrc) $('eyeOnly').checked = false;
     eyeUi(); showFRange(); showFrame(0);
-    status(`載入了 ${gFrames.length} 幀。到 ③ 挑格。`);
-    $('gPick').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    gTrimLast = !!j.opt.loop;
+    const w = $('btnWebp');
+    if (j.webp) { w.href = j.webp; w.setAttribute('download', `blink_${j.id}.webp`); } else w.removeAttribute('href');
+    const info = [`${j.id}・${MODE_NAME[j.opt.mode] || j.opt.mode}${j.opt.loop ? '・閉環' : ''}`];
+    if (j.alpha_frames?.length) info.push('透明（' + (j.key_info || '綠幕去背') + '）');
+    else if (j.opt.key) info.push('⚠ ' + (j.key_error || '沒有去背成功，用原始幀'));
+    if (j.webp_error) info.push('⚠ WebP 沒包成：' + j.webp_error);
+    $('pvInfo').textContent = info.join('　');
+    setMode('anim');
+    $('s5').scrollIntoView({ behavior: 'smooth', block: 'start' });
     refreshJobs();
   }
 
@@ -693,9 +758,10 @@
   function putSlot(i, k) { setFrame(i, makeSlot(k), `#${k}`); frames[i].k = k; }
   function rebuildSlots() {
     if (!gFrames.length) return;
-    let n = 0;
-    frames.forEach((f, i) => { if (f && f.k != null && gFrames[f.k]) { putSlot(i, f.k); n++; } });
-    if (n && !playing) draw(restIdx());
+    rebuilding = true;
+    try { frames.forEach((f, i) => { if (f && f.k != null && gFrames[f.k]) putSlot(i, f.k); }); }
+    finally { rebuilding = false; }
+    if (!playing) showRest();
   }
 
   function showFrame(i) {
@@ -721,7 +787,7 @@
     if (!gFrames.length) return;
     const a = Math.min(gIn, gOut), b = Math.max(gIn, gOut);
     for (let i = 0; i < N; i++) putSlot(i, Math.round(a + (b - a) * i / (N - 1)));
-    draw(restIdx()); scheduleAuto();
+    setMode('five');
     $('s5').scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
   $('fPlay').onclick = () => {

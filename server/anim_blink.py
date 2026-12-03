@@ -22,6 +22,9 @@
 閉環（loop，預設開；2026-12-03 使用者：全身動、沒辦法成為閉環）：
     WanFirstLastFrameToVideo，首幀、尾幀都是原立繪 → 最後一定回到原樣，接得回第一幀。
     關掉＝WanImageToVideo（只給首幀，尾巴停在哪算哪）。
+綠幕去背（key，預設開；2026-12-03 使用者選「直接用動畫＋綠幕去背」）：
+    立繪墊 #00ff00 送去算 → 幀抓回來逐幀 cutout.chroma_key → kNNN.png（透明）
+    → 再包一個 anim.webp（透明、循環；閉環時去掉跟第一幀一樣的最後一幀）。原始幀 fNNN.png 照留。
 """
 
 from __future__ import annotations
@@ -39,6 +42,7 @@ from pathlib import Path
 import httpx
 
 import comfy
+import cutout
 
 WAN_TIMEOUT = float(os.environ.get("WAN_TIMEOUT", "1200"))   # 一段影片從送出到收完的上限（含換模型）
 KEEP_JOBS = int(os.environ.get("WAN_KEEP_JOBS", "30"))        # anim_test 只留最近幾段
@@ -213,7 +217,9 @@ def clamp_opts(o: dict) -> dict:
         "prompt": (o.get("prompt") or "").strip() or DEFAULT_PROMPT,
         "negative": (o.get("negative") or "").strip() or DEFAULT_NEGATIVE,
         "loop": bool(o.get("loop", True)),
-        "bg": o.get("bg") if re.fullmatch(r"#[0-9a-fA-F]{6}", str(o.get("bg") or "")) else "#808080",
+        "key": bool(o.get("key", True)),
+        "bg": "#00ff00" if o.get("key", True) else (
+            o.get("bg") if re.fullmatch(r"#[0-9a-fA-F]{6}", str(o.get("bg") or "")) else "#808080"),
     }
 
 
@@ -292,7 +298,7 @@ def _write_meta(out_root: Path, job: dict) -> None:
 
 def public(job: dict) -> dict:
     j = dict(job)
-    if j.get("status") in ("queued", "running", "uploading", "generating", "downloading") and j.get("started"):
+    if j.get("status") in ("queued", "running", "uploading", "generating", "downloading", "keying") and j.get("started"):
         j["elapsed"] = round(time.time() - j["started"], 1)
     return j
 
@@ -385,6 +391,50 @@ async def _wait(c: httpx.AsyncClient, base: str, pid: str, job: dict, deadline: 
     raise RuntimeError(f"ComfyUI 逾時（{WAN_TIMEOUT:.0f} 秒沒算完；可設 WAN_TIMEOUT）")
 
 
+def _key_one(src: Path, dst: Path) -> tuple[bool, str]:
+    shutil.copyfile(src, dst)
+    ok, why, _ = cutout.chroma_key(dst)
+    return ok, why
+
+
+async def _key_frames(d: Path, job: dict) -> None:
+    """逐幀綠幕去背（放 thread，不卡伺服器）。全部成功才換成透明版；有一幀摳不到就留原始幀並記原因。"""
+    job["status"] = "keying"
+    n = len(job["frames"])
+    out, bad = [], []
+    for i in range(n):
+        job["keyed"] = i
+        ok, why = await asyncio.to_thread(_key_one, d / f"f{i:03d}.png", d / f"k{i:03d}.png")
+        if i == 0:
+            job["key_info"] = why
+        if not ok:
+            bad.append(i)
+        out.append(f"/assets/anim_test/{job['id']}/k{i:03d}.png")
+    job.pop("keyed", None)
+    if bad:
+        job["key_error"] = f"{len(bad)} 幀摳不到綠幕（例：第 {bad[0]} 幀）；照用原始幀"
+    else:
+        job["alpha_frames"] = out
+
+
+def _make_webp(d: Path, job: dict) -> None:
+    """包一個循環的 anim.webp（遊戲／瀏覽器 <img> 直接播）。閉環時最後一幀＝第一幀，去掉免得接縫停一下。"""
+    try:
+        from PIL import Image
+
+        names = [u.rsplit("/", 1)[-1] for u in (job.get("alpha_frames") or job.get("frames") or [])]
+        if job["opt"].get("loop") and len(names) > 2:
+            names = names[:-1]
+        ims = [Image.open(d / nm).convert("RGBA") for nm in names]
+        if not ims:
+            return
+        ims[0].save(d / "anim.webp", save_all=True, append_images=ims[1:], duration=round(1000 / job["opt"].get("fps", 16)),
+                    loop=0, quality=85, method=4)
+        job["webp"] = f"/assets/anim_test/{job['id']}/anim.webp"
+    except Exception as e:  # noqa: BLE001 — 包不起來不影響幀
+        job["webp_error"] = f"{type(e).__name__}: {str(e)[:200]}"
+
+
 async def run_job(out_root: Path, jid: str) -> None:
     job = JOBS[jid]
     base = job["comfy_url"]
@@ -435,6 +485,9 @@ async def run_job(out_root: Path, jid: str) -> None:
                         (d / fn).write_bytes(r.content)
                         frames.append(f"/assets/anim_test/{jid}/{fn}")
                     job["frames"] = frames
+            if opt.get("key"):
+                await _key_frames(d, job)
+            await asyncio.to_thread(_make_webp, d, job)
             job["status"] = "done"
     except Exception as e:  # noqa: BLE001
         job["status"] = "error"

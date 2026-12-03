@@ -47,7 +47,7 @@ class Pick(unittest.TestCase):
 
 class Opts(unittest.TestCase):
     def test_clamp(self):
-        o = A.clamp_opts({"length": 30, "size": "nope", "mode": "weird", "seed": 0, "bg": "red"})
+        o = A.clamp_opts({"length": 30, "size": "nope", "mode": "weird", "seed": 0, "bg": "red", "key": False})
         self.assertEqual(o["length"], 29)
         self.assertEqual((o["width"], o["height"]), (480, 704))
         self.assertEqual(o["mode"], "both")
@@ -102,6 +102,33 @@ class Loop(unittest.TestCase):
         wf = A.build_workflow(m, "x.png", A.clamp_opts({"loop": False}), "p")
         self.assertEqual(wf["12"]["class_type"], "WanImageToVideo")
         self.assertNotIn("end_image", wf["12"]["inputs"])
+
+
+class Key(unittest.TestCase):
+    def test_key_forces_green(self):
+        self.assertEqual(A.clamp_opts({})["bg"], "#00ff00")
+        self.assertEqual(A.clamp_opts({"key": False})["bg"], "#808080")
+
+    def test_key_and_webp_on_green_frames(self):
+        import tempfile
+        from PIL import Image as I, ImageDraw
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            job = {"id": "x", "opt": A.clamp_opts({}), "frames": []}
+            for i in range(5):
+                im = I.new("RGB", (96, 140), (0, 255, 0))
+                ImageDraw.Draw(im).ellipse([20 + i * 3, 20, 76 + i * 3, 120], fill=(240, 210, 200))   # 每幀不同（相同的幀 WebP 會併成一幀）
+                im.save(d / f"f{i:03d}.png")
+                job["frames"].append(f"/assets/anim_test/x/f{i:03d}.png")
+            import asyncio
+            asyncio.run(A._key_frames(d, job))
+            self.assertEqual(len(job["alpha_frames"]), 5)
+            k = I.open(d / "k002.png")
+            self.assertEqual(k.getpixel((2, 2))[3], 0)        # 背景摳掉
+            self.assertEqual(k.getpixel((48, 70))[3], 255)    # 人留著
+            A._make_webp(d, job)
+            w = I.open(d / "anim.webp")
+            self.assertEqual(getattr(w, "n_frames", 1), 4)    # 閉環：去掉最後一幀
 
 
 class Image(unittest.TestCase):

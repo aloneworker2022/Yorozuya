@@ -3425,6 +3425,7 @@ class AnimBlinkIn(BaseModel):
     shift: float = 5.0
     bg: str = "#808080"
     loop: bool = True        # 首尾同一張（WanFirstLastFrameToVideo）→ 閉環
+    key: bool = True         # 綠幕去背：墊 #00ff00 送算、幀抓回來逐幀摳成透明＋anim.webp
     comfy_url: str = ""
 
 
