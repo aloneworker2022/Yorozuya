@@ -74,6 +74,16 @@
       <div class="row"><label>選一張半身立繪（新的在前）</label></div>
       <div id="gSrcs" class="srcgrid"></div>
       <div class="row"><label class="file">或上傳一張<input type="file" id="gUpload" accept="image/*"></label><span id="gSrcName" class="small"></span></div>
+      <div class="row"><label>表情</label>
+        <select id="gPreset">
+          <option value="blink">眨眼</option>
+          <option value="smile">微笑</option>
+          <option value="laugh">開心大笑</option>
+          <option value="angry">生氣</option>
+          <option value="custom">自訂（自己改 prompt）</option>
+        </select>
+        <span class="small">選了會換 prompt 和幀數；閉環時結尾會回到原表情</span>
+      </div>
       <label>Prompt（英文；動作越單純越好）</label>
       <textarea id="gPrompt" rows="4"></textarea>
       <div class="row"><label><input type="checkbox" id="gLoop" checked> 首尾同一張（閉環：最後一定回到原立繪）</label></div>
@@ -568,13 +578,40 @@
     rd.readAsDataURL(f);
   };
 
+  // ---- 表情預設（2026-12-03 使用者：動畫效果不錯，加入笑和憤怒）
+  // 閉環（首尾同一張）時結尾要寫「回到原本表情」，不然模型會硬在最後一刻變回來；表情要撐一下所以給 49 幀（約 3 秒）。
+  const STILL = ' Her body, shoulders and head stay still, same pose, static camera, hair does not move.';
+  const PRESETS = {
+    blink: { label: '眨眼', len: 33, act: 'She blinks once slowly: her eyelids close fully, then open again.', back: '' },
+    smile: { label: '微笑', len: 49, act: 'She slowly breaks into a warm, gentle smile: the corners of her mouth rise and her eyes soften and curve happily. She holds the smile for a moment', back: ', then slowly relaxes back to her original calm expression.' },
+    laugh: { label: '開心大笑', len: 49, act: 'She laughs happily: a big bright smile with her mouth open and her eyes squeezed into happy crescents. She holds it for a moment', back: ', then calms down back to her original calm expression.' },
+    angry: { label: '生氣', len: 49, act: 'She gets angry: her eyebrows furrow sharply, her eyes narrow into a glare, and she presses her lips into an annoyed pout with slightly puffed cheeks. She holds the angry face for a moment', back: ', then relaxes back to her original calm expression.' },
+  };
+  const presetText = (k, loop = $('gLoop').checked) => { const p = PRESETS[k]; return p ? p.act + (p.back ? (loop ? p.back : '.') : '') + STILL : ''; };
+  function applyPreset() {
+    const k = $('gPreset').value;
+    if (!PRESETS[k]) return;
+    $('gPrompt').value = presetText(k);
+    $('gLen').value = PRESETS[k].len;
+  }
+  $('gPreset').onchange = applyPreset;
+  $('gLoop').addEventListener('change', () => {   // 換閉環：prompt 還是預設的原文才跟著換結尾
+    const k = $('gPreset').value;
+    if (PRESETS[k] && $('gPrompt').value === presetText(k, !$('gLoop').checked)) $('gPrompt').value = presetText(k);
+  });
+  $('gPrompt').addEventListener('input', () => {
+    const k = $('gPreset').value;
+    if (PRESETS[k] && $('gPrompt').value !== presetText(k)) $('gPreset').value = 'custom';
+  });
+  applyPreset();
+
   $('gGo').onclick = async () => {
     if (!srcUrl && !srcData) { $('gMsg').textContent = '先選一張立繪'; return; }
     const mode = $('gMode').value;
     let seed = Number($('gSeed').value) || 0;
     if (mode === 'cmp' && !seed) seed = 1 + Math.floor(Math.random() * 2147483000);
     const base = { src_url: srcUrl, src_data: srcData, prompt: $('gPrompt').value, size: $('gSize').value,
-      length: Number($('gLen').value) || 33, steps: Number($('gSteps').value) || 0, seed, loop: $('gLoop').checked, key: $('gKey').checked, comfy_url: comfyUrl() };
+      length: Number($('gLen').value) || 33, steps: Number($('gSteps').value) || 0, seed, loop: $('gLoop').checked, key: $('gKey').checked, label: PRESETS[$('gPreset').value]?.label || '自訂', comfy_url: comfyUrl() };
     $('gGo').disabled = true; $('gMsg').textContent = '送出中…';
     try {
       for (const m of (mode === 'cmp' ? ['both', 'low'] : [mode])) {
@@ -618,7 +655,7 @@
       const d = document.createElement('div'); d.className = 'job';
       const t = j.status === 'done' ? `${j.frames.length} 幀・算 ${j.gen_sec ?? '?'} 秒（全程 ${j.elapsed ?? '?'} 秒）`
         : live ? `${j.elapsed ? j.elapsed + ' 秒' : ''} ${esc(j.queue || '')}${j.status === 'keying' ? ` ${(j.keyed ?? 0) + 1}/${j.frames.length}` : ''}` : '';
-      d.innerHTML = `<span class="st"><b>${esc(j.id)}</b>　${MODE_NAME[o.mode] || o.mode}${o.loop ? '・閉環' : ''}${o.key ? '・去背' : ''}・${o.size}・${o.length} 幀・${o.steps} 步・seed ${o.seed}<br>`
+      d.innerHTML = `<span class="st"><b>${esc(j.id)}</b>　${o.label ? '<b>' + esc(o.label) + '</b>・' : ''}${MODE_NAME[o.mode] || o.mode}${o.loop ? '・閉環' : ''}${o.key ? '・去背' : ''}・${o.size}・${o.length} 幀・${o.steps} 步・seed ${o.seed}<br>`
         + `<span class="${j.status === 'error' ? 'bad' : j.status === 'done' ? 'ok' : ''}">${STATUS[j.status] || j.status}</span> ${t}</span>`;
       if (j.status === 'done') {
         const b = document.createElement('button'); b.textContent = loadedJob === j.id ? '已載入' : '載入';
@@ -662,7 +699,7 @@
     gTrimLast = !!j.opt.loop;
     const w = $('btnWebp');
     if (j.webp) { w.href = j.webp; w.setAttribute('download', `blink_${j.id}.webp`); } else w.removeAttribute('href');
-    const info = [`${j.id}・${MODE_NAME[j.opt.mode] || j.opt.mode}${j.opt.loop ? '・閉環' : ''}`];
+    const info = [`${j.id}・${j.opt.label ? j.opt.label + '・' : ''}${MODE_NAME[j.opt.mode] || j.opt.mode}${j.opt.loop ? '・閉環' : ''}`];
     if (j.alpha_frames?.length) info.push('透明（' + (j.key_info || '綠幕去背') + '）');
     else if (j.opt.key) info.push('⚠ ' + (j.key_error || '沒有去背成功，用原始幀'));
     if (j.webp_error) info.push('⚠ WebP 沒包成：' + j.webp_error);

@@ -56,6 +56,8 @@ class Opts(unittest.TestCase):
         self.assertEqual(o["bg"], "#808080")
         self.assertEqual(A.clamp_opts({"mode": "low"})["steps"], 6)
         self.assertEqual(A.clamp_opts({"length": 500})["length"], 81)
+        self.assertEqual(A.clamp_opts({"label": "  微笑  "})["label"], "微笑")
+        self.assertEqual(len(A.clamp_opts({"label": "x" * 99})["label"]), 24)
         for w, h in A.SIZES.values():
             self.assertEqual((w % 16, h % 16), (0, 0))
 

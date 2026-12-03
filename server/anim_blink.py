@@ -216,6 +216,7 @@ def clamp_opts(o: dict) -> dict:
         "seed": seed, "shift": shift, "fps": 16,
         "prompt": (o.get("prompt") or "").strip() or DEFAULT_PROMPT,
         "negative": (o.get("negative") or "").strip() or DEFAULT_NEGATIVE,
+        "label": str(o.get("label") or "").strip()[:24],   # 測試器的表情預設名（眨眼／微笑／生氣…），只給紀錄看
         "loop": bool(o.get("loop", True)),
         "key": bool(o.get("key", True)),
         "bg": "#00ff00" if o.get("key", True) else (
