@@ -19,6 +19,9 @@
 兩種模式：
     both ＝ high 算前半步、low 算後半步（官方做法）
     low  ＝ 只用 low 從頭算（省 RAM、少換一次模型；眨眼動作小，可能就夠）
+閉環（loop，預設開；2026-12-03 使用者：全身動、沒辦法成為閉環）：
+    WanFirstLastFrameToVideo，首幀、尾幀都是原立繪 → 最後一定回到原樣，接得回第一幀。
+    關掉＝WanImageToVideo（只給首幀，尾巴停在哪算哪）。
 """
 
 from __future__ import annotations
@@ -57,6 +60,7 @@ SIZES = {"480x704": (480, 704), "544x800": (544, 800), "416x608": (416, 608)}
 MODES = ("both", "low")
 
 # 要用到的節點 → 用來確認顯卡機裝好了沒（probe）
+LOOP_NODE = "WanFirstLastFrameToVideo"   # 閉環才需要；ComfyUI 內建
 NEEDED_NODES = (
     "UnetLoaderGGUF", "CLIPLoader", "VAELoader", "LoraLoaderModelOnly",
     "ModelSamplingSD3", "WanImageToVideo", "KSamplerAdvanced", "VAEDecode", "LoadImage", "SaveImage",
@@ -134,7 +138,7 @@ def needed(mode: str) -> tuple[str, ...]:
 async def probe(base: str = "") -> dict:
     """問顯卡機：節點裝了沒、模型檔在不在、挑到哪些、VRAM／版本。不佔 GPU。"""
     base = (base or comfy.comfy_url()).rstrip("/")
-    out: dict = {"comfy_url": base, "reachable": False, "nodes": {}, "lists": {}, "picked": {}, "missing": []}
+    out: dict = {"comfy_url": base, "reachable": False, "nodes": {}, "lists": {}, "picked": {}, "missing": [], "loop_ok": False}
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(15, connect=5)) as c:
             st = (await c.get(f"{base}/system_stats")).json()
@@ -149,6 +153,11 @@ async def probe(base: str = "") -> dict:
                 out["vram_total_gb"] = round((d.get("vram_total") or 0) / 2**30, 1)
                 out["vram_free_gb"] = round((d.get("vram_free") or 0) / 2**30, 1)
             infos = await asyncio.gather(*(c.get(f"{base}/object_info/{n}") for n in NEEDED_NODES), return_exceptions=True)
+            try:
+                lr = await c.get(f"{base}/object_info/{LOOP_NODE}")
+                out["loop_ok"] = lr.status_code < 400 and LOOP_NODE in (lr.json() or {})
+            except Exception:  # noqa: BLE001
+                out["loop_ok"] = False
     except Exception as e:  # noqa: BLE001
         out["error"] = f"連不上 ComfyUI（{type(e).__name__}）：{base}"
         return out
@@ -203,6 +212,7 @@ def clamp_opts(o: dict) -> dict:
         "seed": seed, "shift": shift, "fps": 16,
         "prompt": (o.get("prompt") or "").strip() or DEFAULT_PROMPT,
         "negative": (o.get("negative") or "").strip() or DEFAULT_NEGATIVE,
+        "loop": bool(o.get("loop", True)),
         "bg": o.get("bg") if re.fullmatch(r"#[0-9a-fA-F]{6}", str(o.get("bg") or "")) else "#808080",
     }
 
@@ -226,6 +236,9 @@ def build_workflow(m: dict[str, str], image_name: str, opt: dict, prefix: str) -
         "15": {"class_type": "VAEDecode", "inputs": {"samples": ["14", 0], "vae": ["4", 0]}},
         "16": {"class_type": "SaveImage", "inputs": {"images": ["15", 0], "filename_prefix": prefix}},
     }
+    if opt.get("loop"):   # 首尾同一張 → 閉環
+        wf["12"]["class_type"] = LOOP_NODE
+        wf["12"]["inputs"]["end_image"] = ["11", 0]
     common = {"cfg": 1.0, "sampler_name": "euler", "scheduler": "simple", "noise_seed": opt["seed"], "steps": steps,
               "positive": ["12", 0], "negative": ["12", 1]}
     if mode == "both":
@@ -389,6 +402,8 @@ async def run_job(out_root: Path, jid: str) -> None:
             lack = [k for k in need if not pr["picked"].get(k)]
             if pr.get("missing_nodes") or lack:
                 raise RuntimeError("顯卡機還缺：" + "；".join(pr["missing"] or lack))
+            if job["opt"].get("loop") and not pr.get("loop_ok"):
+                raise RuntimeError(f"ComfyUI 沒有 {LOOP_NODE}（閉環要用）：更新 ComfyUI，或先把「首尾同一張」關掉")
             job["models"] = {k: pr["picked"][k] for k in need}
             job["gpu"] = pr.get("gpu", "")
             opt = job["opt"]

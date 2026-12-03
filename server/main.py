@@ -3424,6 +3424,7 @@ class AnimBlinkIn(BaseModel):
     seed: int = 0
     shift: float = 5.0
     bg: str = "#808080"
+    loop: bool = True        # 首尾同一張（WanFirstLastFrameToVideo）→ 閉環
     comfy_url: str = ""
 
 

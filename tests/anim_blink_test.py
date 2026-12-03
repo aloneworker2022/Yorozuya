@@ -88,6 +88,22 @@ class Workflow(unittest.TestCase):
         self.assertEqual((lo["start_at_step"], lo["add_noise"], lo["steps"]), (0, "enable", 6))
 
 
+class Loop(unittest.TestCase):
+    def test_loop_default_on_uses_first_last(self):
+        m, _ = A.pick_models(LISTS)
+        wf = A.build_workflow(m, "x.png", A.clamp_opts({}), "p")
+        n = wf["12"]
+        self.assertEqual(n["class_type"], "WanFirstLastFrameToVideo")
+        self.assertEqual(n["inputs"]["start_image"], ["11", 0])
+        self.assertEqual(n["inputs"]["end_image"], ["11", 0])
+
+    def test_loop_off_plain_i2v(self):
+        m, _ = A.pick_models(LISTS)
+        wf = A.build_workflow(m, "x.png", A.clamp_opts({"loop": False}), "p")
+        self.assertEqual(wf["12"]["class_type"], "WanImageToVideo")
+        self.assertNotIn("end_image", wf["12"]["inputs"])
+
+
 class Image(unittest.TestCase):
     def test_prepare_flattens_and_resizes(self):
         from PIL import Image as I

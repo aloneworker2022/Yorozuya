@@ -53,49 +53,12 @@
 </style>
 </head>
 <body>
-<header><h1>眨眼測試器・半身立繪 5 格</h1><small>RP5 送 Wan 2.2 → 顯卡機算 → 幀回 RP5 → 挑 5 格 → 預覽</small></header>
+<header><h1>眨眼測試器・半身立繪 5 格</h1><small>① 生成 → ② 紀錄 → ③ 挑格 → ④ 5 格 → ⑤ 預覽</small></header>
 <main>
 
-  <!-- 預覽 -->
-  <section>
-    <h2>預覽</h2>
-    <div id="stageWrap" class="bg-dark"><canvas id="stage" width="480" height="640"></canvas></div>
-    <div class="row">
-      <button class="pri" id="btnBlink">眨一下</button>
-      <button id="btnAuto">自動眨眼：開</button>
-      <button id="btnSlow">慢動作：關</button>
-      <button id="btnBg">背景：深</button>
-    </div>
-    <div id="status">還沒有圖。用下面「RP5 生成」產一段，或載入影片／sheet／5 張圖／示範。</div>
-  </section>
-
-  <!-- 5 格 -->
-  <section>
-    <h2>5 格（點一格＝選它；下面數字＝這格停幾毫秒）</h2>
-    <div id="strip"></div>
-    <div class="row">
-      <label>播放順序</label>
-      <select id="order">
-        <option value="seq">1→2→3→4→5（影片原樣：睜→閉→睜）</option>
-        <option value="pingpong">1→2→3→2→1（只用前 3 格：睜／半／閉）</option>
-      </select>
-    </div>
-    <div class="row">
-      <label>平常停在第</label><input type="number" id="rest" min="1" max="5" value="1"><label>格</label>
-      <label>・間隔</label><input type="number" id="gapMin" min="0.3" step="0.1" value="2"><label>～</label><input type="number" id="gapMax" min="0.3" step="0.1" value="5"><label>秒</label>
-      <label>・連眨機率</label><input type="number" id="dbl" min="0" max="100" value="15"><label>%</label>
-    </div>
-    <div class="row">
-      <button id="btnPreset">眨眼預設時間</button>
-      <button id="btnExport" disabled>下載 sheet PNG（5×1）</button>
-      <button id="btnJson" disabled>顯示設定 JSON</button>
-    </div>
-    <pre id="json" class="hide"></pre>
-  </section>
-
-  <!-- 來源 -->
-  <section>
-    <h2>來源</h2>
+  <!-- ① 來源 -->
+  <section id="s1">
+    <h2>① 生成（或用別的來源）</h2>
     <div class="tabs">
       <button data-tab="gen" class="on">RP5 生成</button>
       <button data-tab="video">影片（mp4）</button>
@@ -113,6 +76,7 @@
       <div class="row"><label class="file">或上傳一張<input type="file" id="gUpload" accept="image/*"></label><span id="gSrcName" class="small"></span></div>
       <label>Prompt（英文；動作越單純越好）</label>
       <textarea id="gPrompt" rows="4"></textarea>
+      <div class="row"><label><input type="checkbox" id="gLoop" checked> 首尾同一張（閉環：最後一定回到原立繪）</label></div>
       <div class="row">
         <label>模式</label>
         <select id="gMode">
@@ -132,25 +96,6 @@
         <label>seed</label><input type="number" id="gSeed" value="0" min="0" class="wide"><label class="small">0＝隨機</label>
       </div>
       <div class="row"><button class="pri" id="gGo">送出生成</button><span id="gMsg" class="small"></span></div>
-      <h2 style="margin-top:.8em">生成紀錄（點「載入」把幀拿來挑）</h2>
-      <div id="gJobs" class="small">—</div>
-      <div id="gPick" class="hide">
-        <h2 style="margin-top:.8em" id="gPickTitle">挑格</h2>
-        <div style="display:flex;justify-content:center"><canvas id="fThumb" width="240" height="352" style="height:30vh;max-width:100%;background:#0d0b10;border-radius:8px"></canvas></div>
-        <div class="row">
-          <button id="fPrev">◀ 一幀</button>
-          <input type="range" id="fSeek" min="0" max="0" value="0">
-          <button id="fNext">一幀 ▶</button>
-        </div>
-        <div class="row">
-          <span id="fInfo"></span>
-          <button id="fToSlot">放進選取的格</button>
-          <button id="fIn">設起點</button><button id="fOut">設終點</button>
-          <button id="fSpread">起點～終點均分 5 格</button>
-          <button id="fPlay">整段播放</button>
-        </div>
-        <div class="row"><label id="fRange"></label></div>
-      </div>
     </div>
 
     <div data-pane="video" class="hide">
@@ -185,6 +130,75 @@
     <div data-pane="demo" class="hide">
       <div class="row"><button id="btnDemo">產生示範臉（5 格：睜→半→閉→半→睜）</button></div>
     </div>
+  </section>
+
+  <!-- ② 紀錄 -->
+  <section id="s2">
+    <h2>② 生成紀錄（算好會自動載入；舊的按「載入」）</h2>
+    <div id="gJobs" class="small">—</div>
+  </section>
+
+  <!-- ③ 挑格 -->
+  <section id="gPick" class="hide">
+    <h2 id="gPickTitle">③ 挑格</h2>
+    <div style="display:flex;justify-content:center"><canvas id="fThumb" width="240" height="352" style="height:34vh;max-width:100%;background:#0d0b10;border-radius:8px;touch-action:none"></canvas></div>
+    <div class="row">
+      <button id="fPrev">◀ 一幀</button>
+      <input type="range" id="fSeek" min="0" max="0" value="0">
+      <button id="fNext">一幀 ▶</button>
+    </div>
+    <div class="row"><span id="fInfo"></span><button id="fPlay">整段播放</button></div>
+    <div class="row">
+      <label><input type="checkbox" id="eyeOnly" checked> 只留眼睛（貼回原立繪，身體不動）</label>
+    </div>
+    <div class="row" id="eyeRow">
+      <span class="small">在上面小圖用手指拉出粉紅框＝眼睛範圍（框大一點，含眉毛）。</span>
+      <label>邊緣柔化</label><input type="range" id="feather" min="0" max="40" value="12">
+      <button id="eyeReset">框重設</button>
+    </div>
+    <div class="row">
+      <button id="fIn">設起點</button><button id="fOut">設終點</button>
+      <button class="pri" id="fSpread">起點～終點均分 5 格</button>
+      <button id="fToSlot">這幀放進選取的格</button>
+    </div>
+    <div class="row"><label id="fRange"></label></div>
+  </section>
+
+  <!-- ④ 5 格 -->
+  <section id="s4">
+    <h2>④ 5 格（點一格＝選它；下面數字＝這格停幾毫秒）</h2>
+    <div id="strip"></div>
+    <div class="row">
+      <label>播放順序</label>
+      <select id="order">
+        <option value="seq">1→2→3→4→5（影片原樣：睜→閉→睜）</option>
+        <option value="pingpong">1→2→3→2→1（只用前 3 格：睜／半／閉）</option>
+      </select>
+    </div>
+    <div class="row">
+      <label>平常停在第</label><input type="number" id="rest" min="1" max="5" value="1"><label>格</label>
+      <label>・間隔</label><input type="number" id="gapMin" min="0.3" step="0.1" value="2"><label>～</label><input type="number" id="gapMax" min="0.3" step="0.1" value="5"><label>秒</label>
+      <label>・連眨機率</label><input type="number" id="dbl" min="0" max="100" value="15"><label>%</label>
+    </div>
+    <div class="row"><button id="btnPreset">眨眼預設時間</button></div>
+  </section>
+
+  <!-- ⑤ 預覽 -->
+  <section id="s5">
+    <h2>⑤ 預覽</h2>
+    <div id="stageWrap" class="bg-dark"><canvas id="stage" width="480" height="640"></canvas></div>
+    <div class="row">
+      <button class="pri" id="btnBlink">眨一下</button>
+      <button id="btnAuto">自動眨眼：開</button>
+      <button id="btnSlow">慢動作：關</button>
+      <button id="btnBg">背景：深</button>
+    </div>
+    <div id="status">還沒有圖。從 ① 開始。</div>
+    <div class="row">
+      <button id="btnExport" disabled>下載 sheet PNG（5×1）</button>
+      <button id="btnJson" disabled>顯示設定 JSON</button>
+    </div>
+    <pre id="json" class="hide"></pre>
   </section>
 
 </main>
@@ -325,6 +339,9 @@
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
     document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
     document.querySelectorAll('[data-pane]').forEach(p => p.classList.toggle('hide', p.dataset.pane !== b.dataset.tab));
+    const gen = b.dataset.tab === 'gen';
+    $('s2').classList.toggle('hide', !gen);
+    $('gPick').classList.toggle('hide', !gen || !gFrames.length);
   });
 
   // ---------- 影片 ----------
@@ -444,7 +461,7 @@
   const AL = 'yoro_test_blink_autoload';
   const autoLoad = new Set((() => { try { return JSON.parse(localStorage.getItem(AL) || '[]'); } catch { return []; } })());
   const saveAutoLoad = () => { try { localStorage.setItem(AL, JSON.stringify([...autoLoad])); } catch {} };
-  let hiddenAt = 0;
+  let hiddenAt = 0, showAllJobs = false;
   const CUT = '剛才切到別的 App，手機把連線斷了（RP5 那邊照樣在算），回來會自動接上';
   let gFrames = [], gIdx = 0, gIn = 0, gOut = 0, gPlaying = 0;
   async function api(path, body) {
@@ -501,7 +518,7 @@
     let seed = Number($('gSeed').value) || 0;
     if (mode === 'cmp' && !seed) seed = 1 + Math.floor(Math.random() * 2147483000);
     const base = { src_url: srcUrl, src_data: srcData, prompt: $('gPrompt').value, size: $('gSize').value,
-      length: Number($('gLen').value) || 33, steps: Number($('gSteps').value) || 0, seed, comfy_url: comfyUrl() };
+      length: Number($('gLen').value) || 33, steps: Number($('gSteps').value) || 0, seed, loop: $('gLoop').checked, comfy_url: comfyUrl() };
     $('gGo').disabled = true; $('gMsg').textContent = '送出中…';
     try {
       for (const m of (mode === 'cmp' ? ['both', 'low'] : [mode])) {
@@ -536,24 +553,31 @@
       return;
     }
     const box = $('gJobs'); box.innerHTML = items.length ? '' : '還沒有。';
-    let busy = false;
+    let busy = false, idx = 0;
     for (const j of items) {
+      const shown = showAllJobs || idx++ < 5;   // 平常只列最新 5 段，不把 ③ 推太遠
       const live = !['done', 'error'].includes(j.status);
       busy = busy || live;
       const o = j.opt || {};
       const d = document.createElement('div'); d.className = 'job';
       const t = j.status === 'done' ? `${j.frames.length} 幀・算 ${j.gen_sec ?? '?'} 秒（全程 ${j.elapsed ?? '?'} 秒）`
         : live ? `${j.elapsed ? j.elapsed + ' 秒' : ''} ${esc(j.queue || '')}` : '';
-      d.innerHTML = `<span class="st"><b>${esc(j.id)}</b>　${MODE_NAME[o.mode] || o.mode}・${o.size}・${o.length} 幀・${o.steps} 步・seed ${o.seed}<br>`
+      d.innerHTML = `<span class="st"><b>${esc(j.id)}</b>　${MODE_NAME[o.mode] || o.mode}${o.loop ? '・閉環' : ''}・${o.size}・${o.length} 幀・${o.steps} 步・seed ${o.seed}<br>`
         + `<span class="${j.status === 'error' ? 'bad' : j.status === 'done' ? 'ok' : ''}">${STATUS[j.status] || j.status}</span> ${t}</span>`;
       if (j.status === 'done') {
         const b = document.createElement('button'); b.textContent = loadedJob === j.id ? '已載入' : '載入';
         b.onclick = () => loadJob(j); d.appendChild(b);
       }
       if (j.error) { const e = document.createElement('div'); e.className = 'err'; e.textContent = j.error; d.appendChild(e); }
-      box.appendChild(d);
+      if (shown) box.appendChild(d);
       if (j.status === 'done' && autoLoad.has(j.id)) { autoLoad.delete(j.id); saveAutoLoad(); if (!autoLoad.size || !loadedJob) loadJob(j); }
       if (j.status === 'error' && autoLoad.delete(j.id)) saveAutoLoad();
+    }
+    if (items.length > 5) {
+      const more = document.createElement('button');
+      more.textContent = showAllJobs ? '只看最新 5 段' : `顯示全部（${items.length} 段）`;
+      more.onclick = () => { showAllJobs = !showAllJobs; refreshJobs(); };
+      box.appendChild(more);
     }
     for (const id of [...autoLoad]) if (!items.some(j => j.id === id)) autoLoad.delete(id);   // 被清掉的
     saveAutoLoad();
@@ -563,37 +587,126 @@
   function loadImgUrl(u) {
     return new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error('讀不到 ' + u)); im.src = u; });
   }
+  let gSrc = null;                 // 原立繪（去背、原尺寸）：只留眼睛時貼回去的底
   async function loadJob(j) {
     status(`載入 ${j.id} 的 ${j.frames.length} 幀…`);
-    try { gFrames = await Promise.all(j.frames.map(loadImgUrl)); }
-    catch (e) { status(document.hidden || hiddenAt ? '載幀時切出去被打斷了，按紀錄裡的「載入」再試一次。' : e.message); return; }
+    let src = null;
+    try {
+      [gFrames, src] = await Promise.all([Promise.all(j.frames.map(loadImgUrl)), loadImgUrl(j.url + 'src_original.png').catch(() => null)]);
+    } catch (e) { status(document.hidden || hiddenAt ? '載幀時切出去被打斷了，按紀錄裡的「載入」再試一次。' : e.message); return; }
+    gSrc = src;
     loadedJob = j.id;
-    stage.width = gFrames[0].naturalWidth; stage.height = gFrames[0].naturalHeight;
     gIn = 0; gOut = gFrames.length - 1;
     $('fSeek').max = gFrames.length - 1;
     $('gPick').classList.remove('hide');
-    $('gPickTitle').textContent = `挑格：${j.id}（${MODE_NAME[j.opt.mode] || j.opt.mode}，${gFrames.length} 幀）`;
-    showFRange(); showFrame(0);
-    status(`載入了 ${gFrames.length} 幀。拖到眼睛開始閉的地方「設起點」、張開回來「設終點」，再「均分 5 格」。`);
+    $('gPickTitle').textContent = `③ 挑格：${j.id}（${MODE_NAME[j.opt.mode] || j.opt.mode}${j.opt.loop ? '・閉環' : ''}，${gFrames.length} 幀）`;
+    if (!gSrc) $('eyeOnly').checked = false;
+    eyeUi(); showFRange(); showFrame(0);
+    status(`載入了 ${gFrames.length} 幀。到 ③ 挑格。`);
+    $('gPick').scrollIntoView({ behavior: 'smooth', block: 'start' });
     refreshJobs();
   }
-  function showFrame(i) {
-    if (!gFrames.length) return;
-    clearTimeout(timer); clearInterval(gPlaying); gPlaying = 0; playing = false;
-    gIdx = Math.max(0, Math.min(gFrames.length - 1, i));
-    sctx.clearRect(0, 0, stage.width, stage.height);
-    fit(sctx, gFrames[gIdx], stage.width, stage.height);
-    thumb(gIdx);
-    $('fSeek').value = gIdx;
-    $('fInfo').textContent = `第 ${gIdx} 幀／${gFrames.length - 1}（${(gIdx / 16).toFixed(2)}s）`;
+
+  // ---- 眼睛範圍（幀座標的比例 0～1），存 localStorage
+  const ER = 'yoro_test_blink_eye';
+  const EYE_DEF = { x: 0.27, y: 0.14, w: 0.46, h: 0.16 };
+  let eye = (() => { try { return { ...EYE_DEF, ...JSON.parse(localStorage.getItem(ER) || '{}') }; } catch { return { ...EYE_DEF }; } })();
+  const saveEye = () => { try { localStorage.setItem(ER, JSON.stringify(eye)); } catch {} };
+  const eyeOn = () => $('eyeOnly').checked && !!gSrc;
+  function eyeUi() { $('eyeRow').classList.toggle('hide', !$('eyeOnly').checked); }
+  /** 小圖上畫幀的位置（fit 之後） */
+  function thumbBox() {
+    const t = $('fThumb'), f = gFrames[0];
+    if (!f) return { x: 0, y: 0, w: t.width, h: t.height };
+    const sc = Math.min(t.width / f.naturalWidth, t.height / f.naturalHeight), w = f.naturalWidth * sc, h = f.naturalHeight * sc;
+    return { x: (t.width - w) / 2, y: (t.height - h) / 2, w, h };
   }
   function thumb(i) {
     const t = $('fThumb'), tc = t.getContext('2d');
     tc.clearRect(0, 0, t.width, t.height);
-    if (gFrames[i]) fit(tc, gFrames[i], t.width, t.height);
+    if (!gFrames[i]) return;
+    fit(tc, gFrames[i], t.width, t.height);
+    if ($('eyeOnly').checked) {
+      const B = thumbBox();
+      tc.save();
+      tc.strokeStyle = '#e86fa8'; tc.lineWidth = 2; tc.setLineDash([6, 4]);
+      tc.strokeRect(B.x + eye.x * B.w, B.y + eye.y * B.h, eye.w * B.w, eye.h * B.h);
+      tc.restore();
+    }
+  }
+  // 手指拉框
+  (() => {
+    const t = $('fThumb'); let p0 = null;
+    const at = e => {
+      const r = t.getBoundingClientRect(), B = thumbBox();
+      const cx = (e.clientX - r.left) * t.width / r.width, cy = (e.clientY - r.top) * t.height / r.height;
+      return { x: Math.min(1, Math.max(0, (cx - B.x) / B.w)), y: Math.min(1, Math.max(0, (cy - B.y) / B.h)) };
+    };
+    t.addEventListener('pointerdown', e => { if (!$('eyeOnly').checked || !gFrames.length) return; p0 = at(e); t.setPointerCapture(e.pointerId); e.preventDefault(); });
+    t.addEventListener('pointermove', e => {
+      if (!p0) return;
+      const p = at(e);
+      eye = { x: Math.min(p0.x, p.x), y: Math.min(p0.y, p.y), w: Math.abs(p.x - p0.x), h: Math.abs(p.y - p0.y) };
+      thumb(gIdx);
+    });
+    const end = () => {
+      if (!p0) return; p0 = null;
+      if (eye.w < 0.03 || eye.h < 0.02) eye = { ...EYE_DEF };   // 只點一下 → 回預設
+      saveEye(); thumb(gIdx); rebuildSlots();
+    };
+    t.addEventListener('pointerup', end); t.addEventListener('pointercancel', end);
+  })();
+  $('eyeOnly').onchange = () => { eyeUi(); thumb(gIdx); rebuildSlots(); };
+  $('feather').onchange = () => rebuildSlots();
+  $('eyeReset').onclick = () => { eye = { ...EYE_DEF }; saveEye(); thumb(gIdx); rebuildSlots(); };
+
+  /** 第 k 幀做成一格：只留眼睛＝原立繪＋這幀的眼睛那塊（邊緣柔化）；否則整張幀。 */
+  function makeSlot(k) {
+    const f = gFrames[k];
+    if (!eyeOn()) return toCanvas(f);
+    const S = gSrc, FW = f.naturalWidth, FH = f.naturalHeight, SW = S.naturalWidth, SH = S.naturalHeight;
+    // 伺服器是「等比、裁上方對齊」縮成幀（ImageOps.fit centering (0.5, 0)）：反推幀在原圖裡的範圍
+    let cw = SW, ch = SH, x0 = 0, y0 = 0;
+    if (SW / SH > FW / FH) { cw = SH * FW / FH; x0 = (SW - cw) / 2; } else { ch = SW * FH / FW; }
+    const fx = eye.x * FW, fy = eye.y * FH, fw = Math.max(1, eye.w * FW), fh = Math.max(1, eye.h * FH);
+    const ox = x0 + fx * cw / FW, oy = y0 + fy * ch / FH, ow = Math.round(fw * cw / FW), oh = Math.round(fh * ch / FH);
+    const c = document.createElement('canvas'); c.width = SW; c.height = SH;
+    const g = c.getContext('2d');
+    g.drawImage(S, 0, 0);
+    const patch = document.createElement('canvas'); patch.width = ow; patch.height = oh;
+    const pg = patch.getContext('2d');
+    pg.imageSmoothingQuality = 'high';
+    pg.drawImage(f, fx, fy, fw, fh, 0, 0, ow, oh);
+    const fe = Math.min(Number($('feather').value) || 0, ow / 4, oh / 4);
+    if (fe > 0) {
+      const m = document.createElement('canvas'); m.width = ow; m.height = oh;
+      const mg = m.getContext('2d');
+      mg.filter = `blur(${fe / 2}px)`;
+      mg.fillRect(fe, fe, ow - 2 * fe, oh - 2 * fe);
+      pg.globalCompositeOperation = 'destination-in';
+      pg.drawImage(m, 0, 0);
+    }
+    g.drawImage(patch, Math.round(ox), Math.round(oy));
+    return c;
+  }
+  // frames[i].k ＝ 這格是 RP5 第幾幀（改框／柔化時重算）；別的來源放進來的格沒有 k，不會被動到
+  function putSlot(i, k) { setFrame(i, makeSlot(k), `#${k}`); frames[i].k = k; }
+  function rebuildSlots() {
+    if (!gFrames.length) return;
+    let n = 0;
+    frames.forEach((f, i) => { if (f && f.k != null && gFrames[f.k]) { putSlot(i, f.k); n++; } });
+    if (n && !playing) draw(restIdx());
+  }
+
+  function showFrame(i) {
+    if (!gFrames.length) return;
+    clearInterval(gPlaying); gPlaying = 0;
+    gIdx = Math.max(0, Math.min(gFrames.length - 1, i));
+    thumb(gIdx);
+    $('fSeek').value = gIdx;
+    $('fInfo').textContent = `第 ${gIdx} 幀／${gFrames.length - 1}（${(gIdx / 16).toFixed(2)}s）`;
   }
   const showFRange = () => { $('fRange').textContent = `起點 第 ${gIn} 幀・終點 第 ${gOut} 幀`; };
-  const frameCanvas = i => toCanvas(gFrames[i]);
   $('fSeek').oninput = e => showFrame(Number(e.target.value));
   $('fPrev').onclick = () => showFrame(gIdx - 1);
   $('fNext').onclick = () => showFrame(gIdx + 1);
@@ -601,26 +714,27 @@
   $('fOut').onclick = () => { gOut = gIdx; showFRange(); };
   $('fToSlot').onclick = () => {
     if (!gFrames.length) return;
-    setFrame(sel, frameCanvas(gIdx), `#${gIdx}`);
+    putSlot(sel, gIdx);
     sel = Math.min(N - 1, sel + 1); refreshStrip(); scheduleAuto();
   };
   $('fSpread').onclick = () => {
     if (!gFrames.length) return;
     const a = Math.min(gIn, gOut), b = Math.max(gIn, gOut);
-    for (let i = 0; i < N; i++) { const k = Math.round(a + (b - a) * i / (N - 1)); setFrame(i, frameCanvas(k), `#${k}`); }
-    scheduleAuto();
+    for (let i = 0; i < N; i++) putSlot(i, Math.round(a + (b - a) * i / (N - 1)));
+    draw(restIdx()); scheduleAuto();
+    $('s5').scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
   $('fPlay').onclick = () => {
     if (!gFrames.length) return;
     let k = 0; showFrame(0);
     gPlaying = setInterval(() => {
       k++;
-      if (k >= gFrames.length) { clearInterval(gPlaying); gPlaying = 0; if (frames.every(Boolean)) { draw(restIdx()); scheduleAuto(); } return; }
-      gIdx = k; sctx.clearRect(0, 0, stage.width, stage.height); fit(sctx, gFrames[k], stage.width, stage.height);
-      thumb(k);
+      if (k >= gFrames.length) { clearInterval(gPlaying); gPlaying = 0; showFrame(gIdx); return; }
+      gIdx = k; thumb(k);
       $('fSeek').value = k; $('fInfo').textContent = `第 ${k} 幀／${gFrames.length - 1}（${(k / 16).toFixed(2)}s）`;
     }, 1000 / 16);
   };
+  eyeUi();
 
   (async () => {
     try { comfyDefault = ((await api('/api/save'))?.data?.settings?.comfyUrl || '').trim(); } catch {}
