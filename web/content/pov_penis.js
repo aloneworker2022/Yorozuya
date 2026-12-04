@@ -16,7 +16,7 @@
   const TV = Math.tan(FOV / 2), TH = TV * ASP;
   const L = norm([-.45, -.3, .85]);                   // 光（世界）：左上、從玩家這一側
   const SK = [222, 170, 140], GL = [214, 126, 132], SC = [204, 148, 124], HAIR = [46, 36, 44];
-  const SH = shadeOf(SK), SH2 = shadeOf(SH, .84, -8, 1.1), GL_SH = shadeOf(GL), SC_SH = shadeOf(SC), OUT = [112, 70, 66], MEAT = [150, 70, 84];
+  const SH = shadeOf(SK), SH2 = shadeOf(SH, .84, -8, 1.1), GL_SH = shadeOf(GL), SC_SH = shadeOf(SC), INNER = [218, 150, 140], INNER_SH = shadeOf(INNER), OUT = [112, 70, 66], MEAT = [150, 70, 84];
 
   function norm(v) { const m = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / m, v[1] / m, v[2] / m]; }
   /** 陰影色：色相往紅紫偏、明度降、彩度稍高（跟 chat_shadow 的 skinShadow 同一套）。 */
@@ -50,30 +50,58 @@
   const smin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * .25; };
   const dirOf = (deg) => { const a = deg * Math.PI / 180; return [0, Math.sin(a), -Math.cos(a)]; };   // 0°＝直直往下垂、90°＝往前、>90° 往上翹
 
-  /** 這個勃起度的形狀。e：0～1；th：一跳（0～1）。 */
+  /** 這個勃起度的形狀。e：0～1；th：一跳（0～1）。
+      2026-12-04 第三版（使用者：龜頭沒做出來）：莖分三段——根部、中段直、後段往上勾（越硬勾越多）；
+      龜頭是一顆前端收尖的「頭盔」，後緣是一圈龜頭冠（越硬越比莖粗、背側比腹側長）、冠後面的冠狀溝比莖細一點；
+      包皮＝把龜頭整個往外包一層皮：軟的時候包住、前端收一個小皺口，勃起時往後推開，推到冠狀溝後面堆成一圈。 */
   function shape(e, th) {
     // 0～0.7：從往下垂（4°）抬到往前伸直（90°），同時變長變粗；0.7～1：往上翹到 128°
     const k = ease(clamp01(e / .7)), up = ease(clamp01((e - .7) / .3));
     const a2 = lerp(4, 90, k) + 38 * up + th * 6, a1 = Math.min(a2 + lerp(26, 0, k), lerp(30, 90, k) + 38 * up);
-    const len = lerp(5.2, 12.4, k), r = lerp(1.32, 1.72, k) * (1 + th * .03), d1 = dirOf(a1), d2 = dirOf(a2);
-    const base = [0, .15, 0], mid = [base[0] + d1[0] * len * .45, base[1] + d1[1] * len * .45, base[2] + d1[2] * len * .45];
-    const tip = [mid[0] + d2[0] * len * .55, mid[1] + d2[1] * len * .55, mid[2] + d2[2] * len * .55];
-    const bare = ease(clamp01((e - .3) / .4));    // 龜頭露出來多少（包皮往後退）
-    const gl = r * 1.55, gc = [tip[0] - d2[0] * gl * .45, tip[1] - d2[1] * gl * .45, tip[2] - d2[2] * gl * .45];
+    const a3 = a2 + 24 * ease(clamp01((e - .35) / .65));   // 後段往上勾（往背側＝肚子那邊）
+    const len = lerp(5.2, 12.4, k), r = lerp(1.32, 1.72, k) * (1 + th * .03), d1 = dirOf(a1), d2 = dirOf(a2), d3 = dirOf(a3), dors = dirOf(a3 + 90);
+    const add = (a, d, t) => [a[0] + d[0] * t, a[1] + d[1] * t, a[2] + d[2] * t];
+    const base = [0, .15, 0], mid = add(base, d1, len * .3), knee = add(mid, d2, len * .42);
+    const bare = ease(clamp01((e - .3) / .4));          // 包皮推開多少
+    const cr = ease(clamp01((e - .25) / .75));          // 龜頭冠凸出來多少
+    const gl = r * lerp(1.35, 1.6, k), rc = r * (.98 + .18 * cr), rs = r * (1 - .1 * cr);
+    const gc = add(knee, d3, Math.max(r * .25, len * .28 - gl)), tip = add(gc, d3, gl);   // gc：龜頭冠那一圈的中心
+    const thk = r * .13, fpos = lerp(gl + thk * .6, -r * .25, bare);   // 包皮厚度、包皮前緣（從龜頭冠量）
+    const rgAt = (x) => x <= 0 ? rs : rc * Math.sqrt(Math.max(0, 1 - (x / gl) ** 2));
     const sag = lerp(.75, .15, k);
     // aoK：根部陰影的範圍——很軟（從上面只看得到接身體那個圓頭）不畫，開始勃起才出現
     const rb = r * lerp(.92, .7, up);   // 根部比較細；往上翹時更細（使用者 2026-11-29）
-    return { base, mid, tip, r, rb, len, d1, d2, bare, aoK: clamp01((k - .1) / .4), gl, gc, gr: r * lerp(1.0, 1.14, bare),
+    return { base, mid, knee, tip, r, rb, rs, rc, len, d1, d2, d3, dors, bare, aoK: clamp01((k - .1) / .4), gl, gc, thk,
+      fp: add(gc, d3, fpos), fR: Math.max(thk * .4, rgAt(fpos) + thk * .5), fm: thk * lerp(.8, 1.4, bare) * lerp(1, .6, up), back: add(gc, d3, -r),
       balls: [[-1.05, -.6, -1.7 - sag], [1.05, -.6, -1.8 - sag]], br: lerp(1.6, 1.45, k) };
   }
-  /** 三層分開算（陰莖永遠畫在最前面：從上往下看，垂下來的陰莖蓋在陰囊前面）：回傳 [距離, 部位]，1 莖、2 龜頭、3 陰囊、4 陰毛。 */
+  const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], sub3 = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  /** 龜頭：頭盔形＝半個橢圓球（往前長、背腹稍扁），後緣切平＝龜頭冠；切面斜一點（背側往後、腹側往前）。 */
+  function glans(p, S) {
+    const q = sub3(p, S.gc), b = dot3(q, S.dors), a = dot3(q, S.d3) + .12 * b, c = q[0];
+    const bb = b + S.r * .06, ra = S.gl, rb = S.rc * (bb < 0 ? .8 : .95), rcx = S.rc;   // 中心稍微偏腹側（尿道口在前端偏下）；腹側扁一點（冠在腹側比較不凸，接繫帶）
+    const k0 = Math.hypot(a / ra, bb / rb, c / rcx), k1 = Math.hypot(a / (ra * ra), bb / (rb * rb), c / (rcx * rcx));
+    return Math.max(k0 * (k0 - 1) / Math.max(k1, 1e-6), -a);
+  }
+  /** 三層分開算（陰莖永遠畫在最前面：從上往下看，垂下來的陰莖蓋在陰囊前面）：回傳 [距離, 部位]，1 莖／包皮、2 龜頭、5 包皮內側（推開後那一圈）、3 陰囊、4 陰毛。 */
   function sdfPenis(p, S) {
-    const s1 = roundCone(p, S.base, S.mid, S.rb, S.r), s2 = capsule(p, S.mid, S.tip, S.r);
-    let d = Math.min(s1, s2[0]);   // 兩段直接接（smin 會在接縫撐出一圈凸起）
-    const gd = capsule(p, S.gc, S.tip, S.gr * .92)[0];   // 龜頭：前端稍微寬一點（冠狀溝那圈凸起）；包皮蓋著時跟莖差不多粗
-    if (s2[1] > .55) d = Math.min(d, gd);
-    const segL = Math.max(.01, Math.hypot(S.tip[0] - S.mid[0], S.tip[1] - S.mid[1], S.tip[2] - S.mid[2]));
-    return [d, s2[1] > 1 - (S.gl / segL) * (.22 + .78 * S.bare) ? 2 : 1];
+    let d = Math.min(roundCone(p, S.base, S.mid, S.rb, S.r), capsule(p, S.mid, S.knee, S.r)[0]), part = 1;
+    d = Math.min(d, roundCone(p, S.knee, S.gc, S.r, S.rs));   // 後段（冠狀溝比莖細一點）
+    const g = glans(p, S);
+    if (S.bare < 1) {   // 包皮：龜頭往外包一層，前緣切掉；前緣一圈捲起來
+      let sl = smin(g - S.thk, capsule(p, S.back, S.gc, S.rs + S.thk)[0], S.r * .5);
+      sl = Math.max(sl, dot3(sub3(p, S.fp), S.d3));
+      if (S.bare < .15) {   // 完全包住：前端收一個小皺口（跟包皮融在一起）
+        const f = 1 - S.bare / .15, e2 = [S.fp[0] + S.d3[0] * S.r * .16 * f, S.fp[1] + S.d3[1] * S.r * .16 * f, S.fp[2] + S.d3[2] * S.r * .16 * f];
+        sl = smin(sl, roundCone(p, [S.fp[0] - S.d3[0] * S.r * .1, S.fp[1] - S.d3[1] * S.r * .1, S.fp[2] - S.d3[2] * S.r * .1], e2, S.r * .26, S.r * .13), S.r * .25);
+      }
+      d = Math.min(d, sl);
+      const q = sub3(p, S.fp), ax = dot3(q, S.d3), rad = Math.hypot(q[0] - S.d3[0] * ax, q[1] - S.d3[1] * ax, q[2] - S.d3[2] * ax);
+      const rim = Math.hypot(rad - S.fR, ax) - S.fm;
+      if (S.bare > .15 && rim < d) { d = rim; part = 5; }
+    }
+    if (g < d) { d = g; part = 2; }
+    return [d, part];
   }
   const sdfBalls = (p, S) => [smin(sphere(p, S.balls[0], S.br), sphere(p, S.balls[1], S.br), .9), 3];
   const sdfHair = (p) => [ellip(p, [0, -.45, .75], [1.9, .55, 1.0]), 4];
@@ -97,14 +125,14 @@
       const sdf = fn, p = [o[0] + dir[0] * t, o[1] + dir[1] * t, o[2] + dir[2] * t], h = .03;
       const n = norm([sdf([p[0] + h, p[1], p[2]], S)[0] - sdf([p[0] - h, p[1], p[2]], S)[0], sdf([p[0], p[1] + h, p[2]], S)[0] - sdf([p[0], p[1] - h, p[2]], S)[0], sdf([p[0], p[1], p[2] + h], S)[0] - sdf([p[0], p[1], p[2] - h], S)[0]]);
       const lit = n[0] * L[0] + n[1] * L[1] + n[2] * L[2] > .28;
-      let c = part === 2 ? (lit ? GL : GL_SH) : part === 3 ? (lit ? SC : SC_SH) : part === 4 ? HAIR : lit ? SK : SH;
+      let c = part === 2 ? (lit ? GL : GL_SH) : part === 5 ? (lit ? INNER : INNER_SH) : part === 3 ? (lit ? SC : SC_SH) : part === 4 ? HAIR : lit ? SK : SH;
       if (part === 1 && S.aoK > 0) {   // 2026-11-29 使用者：根部要有陰影——接進身體那一段塗陰影色，最貼近的地方再深一階
         const along = (p[0] - S.base[0]) * S.d1[0] + (p[1] - S.base[1]) * S.d1[1] + (p[2] - S.base[2]) * S.d1[2];
         if (along < Math.min(S.rb * .9, S.len * .1) * S.aoK) c = SH2; else if (along < Math.min(S.rb * 2.2, S.len * .26) * S.aoK) c = SH;   // 範圍跟著長度（軟的時候很短，不要整根都暗）
       }
-      if (part === 2 && S.bare > .5) {   // 尿道口：龜頭最前端一小點
-        const q = [p[0] - S.tip[0], p[1] - S.tip[1], p[2] - S.tip[2]], along = q[0] * S.d2[0] + q[1] * S.d2[1] + q[2] * S.d2[2];
-        if (along > -S.r * .35 && Math.abs(p[0] - S.tip[0]) < .22) c = MEAT;
+      if (part === 2 && S.bare > .5) {   // 尿道口：龜頭最前端一條小縫
+        const along = dot3(sub3(p, S.tip), S.d3);
+        if (along > -S.r * .3 && Math.abs(p[0] - S.tip[0]) < .22) c = MEAT;
       }
       const k = (y * W + x) * 4; px[k] = c[0]; px[k + 1] = c[1]; px[k + 2] = c[2]; px[k + 3] = 255;
       dep[y * W + x] = -t; prt[y * W + x] = part;
@@ -116,9 +144,13 @@
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const xx = x + dx, yy = y + dy, j = yy * W + xx;
         if (xx < 0 || yy < 0 || xx >= W || yy >= H || !px[j * 4 + 3]) { out[i] = 1; break; }
-        if ((prt[i] <= 2) !== (prt[j] <= 2) && prt[j] !== 4 && prt[i] <= 2) { out[i] = 1; break; }   // 陰莖疊在陰囊前面：陰莖那一邊描線
+        if (prt[j] === 3 && prt[i] !== 3) { out[i] = 1; break; }   // 陰莖疊在陰囊前面：陰莖那一邊描線
       }
     }
+    // 冠狀溝：莖／包皮緊貼著龜頭的那一格塗深（龜頭冠那一圈的陰影）
+    const groove = new Uint8Array(W * H);
+    for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const i = y * W + x; if (prt[i] !== 1 && prt[i] !== 5) continue; if (prt[i - 1] === 2 || prt[i + 1] === 2 || prt[i - W] === 2 || prt[i + W] === 2) groove[i] = 1; }
+    for (let i = 0; i < W * H; i++) if (groove[i] && !out[i]) { px[i * 4] = SH2[0]; px[i * 4 + 1] = SH2[1]; px[i * 4 + 2] = SH2[2]; }
     for (let i = 0; i < W * H; i++) if (out[i]) { px[i * 4] = OUT[0]; px[i * 4 + 1] = OUT[1]; px[i * 4 + 2] = OUT[2]; }
     return img;
   }
@@ -274,7 +306,7 @@
     fxEnsure(); if (!fx.raf) { fx.last = 0; fx.raf = requestAnimationFrame(fxTick); }
   });
   function poll() { if (!ensureEl()) return; if (!raf && want()) { lastT = 0; raf = requestAnimationFrame(tick); } }
-  if (globalThis.__POV_PENIS_HEADLESS) { Object.assign(globalThis.__POV_PENIS_HEADLESS, { render, W, H }); return; }
+  if (globalThis.__POV_PENIS_HEADLESS) { Object.assign(globalThis.__POV_PENIS_HEADLESS, { render, shape, W, H }); return; }
   setInterval(poll, 250);
   window.PovPenis = { render, ejaculate: (cc = 14) => document.dispatchEvent(new CustomEvent('player-ejaculate', { detail: { cc } })) };   // 除錯：PovPenis.ejaculate()
 })();
