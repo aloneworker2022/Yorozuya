@@ -9,6 +9,8 @@
 與 `android-widget/`（套件 `tw.yorozuya.discover`，桌面「發現」小工具）可同時安裝。
 小工具不自己存網址，送出時向本 App 的 `content://tw.yorozuya.app.server/url` 讀目前的伺服器
 （同一把 debug 簽名才讀得到）。本 App 還沒設定網址時，小工具會打開魅魔萬事屋。
+伺服器有密碼門（2026-12-01）後，小工具送出也要帶登入 cookie：向 `content://tw.yorozuya.app.server/cookie` 讀本 App WebView 登入後的 cookie（8.5 起；小工具 2.1 起）。
+還沒登入（或 cookie 失效）時小工具會跳「要先在魅魔萬事屋登入」並打開本 App。
 本 App 套件名 `tw.yorozuya.app`。debug 版沿用 `android-widget/debug.keystore` 簽名，
 所以在任何機器 build 的 debug APK 都能直接覆蓋安裝。
 

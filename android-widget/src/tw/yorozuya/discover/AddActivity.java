@@ -146,13 +146,14 @@ public class AddActivity extends Activity {
             Prefs.openMainApp(this);
             return;
         }
+        final String cookie = Prefs.cookie(this);   // 2026-12-04：伺服器有密碼門，帶萬事屋登入後的 cookie
         sending = true;
         input.setEnabled(false);
         new Thread(new Runnable() {
             public void run() {
                 DiscoverClient.Result result = null;
                 try {
-                    result = DiscoverClient.post(base, text);
+                    result = DiscoverClient.post(base, text, cookie);
                 } catch (Exception e) {
                     result = new DiscoverClient.Result("連不上伺服器", 0);
                 }
@@ -170,7 +171,8 @@ public class AddActivity extends Activity {
                             finish();
                         } else {
                             Toast.makeText(AddActivity.this, done.error, Toast.LENGTH_SHORT).show();
-                            input.requestFocus();
+                            if (done.needLogin) Prefs.openMainApp(AddActivity.this);   // 打開萬事屋就是登入頁；字留在框裡，登入完回來再送
+                            else input.requestFocus();
                         }
                     }
                 });

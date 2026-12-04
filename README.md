@@ -47,7 +47,7 @@ cd server && uvicorn main:app --host 0.0.0.0 --port 8000
 - 檔案都在 `data/auth/`（`AUTH_DIR` 可改）：`password.json`（scrypt 雜湊）、`locked_ips.txt`、`sessions.json`。
 - 不用登入的路徑：`/auth/*`、`/sw.js`、`/manifest.json`、`/icons/*`、`/frames/*`（相框網頁，網址有亂數）。
 - 放在 nginx／Tailscale serve 等反向代理後面時，所有人的 IP 都會變 127.0.0.1——要設 `AUTH_TRUST_PROXY=1` 改看 `X-Forwarded-For`（直接連 8000 不要設，那個標頭可以偽造）。
-- 桌面「發現」小工具（`discover.apk`）沒有 cookie，送出會拿到 401（顯示「伺服器 401」）。
+- 桌面「發現」小工具（`discover.apk` 2.1 起）送出時向魅魔萬事屋 App（8.5 起）借 WebView 登入後的 cookie，不用另外登入；App 還沒登入時小工具會顯示「要先在魅魔萬事屋登入」並打開 App（就是登入頁）。兩個 APK 都要更新。
 
 ### 日誌連寫 → 金幣 + 本機 Memos
 

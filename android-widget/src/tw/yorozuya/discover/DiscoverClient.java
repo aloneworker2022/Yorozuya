@@ -13,16 +13,19 @@ final class DiscoverClient {
     static final class Result {
         final String error;
         final int gold;
-        Result(String error, int gold) { this.error = error; this.gold = gold; }
+        final boolean needLogin;   // 伺服器要登入（沒 cookie／cookie 過期）→ 打開萬事屋讓使用者登入
+        Result(String error, int gold) { this(error, gold, false); }
+        Result(String error, int gold, boolean needLogin) { this.error = error; this.gold = gold; this.needLogin = needLogin; }
     }
 
-    static Result post(String baseUrl, String text) throws Exception {
+    static Result post(String baseUrl, String text, String cookie) throws Exception {
         String body = "{\"text\":\"" + json(text) + "\"}";
         URL url = new URL(baseUrl + "/api/quests/discover");
         HttpURLConnection c = (HttpURLConnection) url.openConnection();
         try {
             c.setRequestMethod("POST");
             c.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+            if (cookie != null) c.setRequestProperty("Cookie", cookie);   // 2026-12-04：密碼門
             c.setConnectTimeout(8000);
             c.setReadTimeout(8000);
             c.setDoOutput(true);
@@ -39,6 +42,9 @@ final class DiscoverClient {
                 try { gold = new JSONObject(resp).optInt("gold", 0); } catch (Exception ignored) { }
                 return new Result(null, gold);
             }
+            String auth = c.getHeaderField("X-Yorozuya-Auth");
+            if ("locked".equals(auth)) return new Result("這支手機的 IP 被鎖了（密碼錯太多次）", 0);
+            if (auth != null) return new Result("要先在魅魔萬事屋登入", 0, true);
             if (resp.contains("請輸入內容") || resp.contains("請輸入待辦")) return new Result("請先打字", 0);
             return new Result("伺服器 " + code, 0);
         } finally {
