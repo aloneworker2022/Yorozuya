@@ -652,7 +652,8 @@ export function init(a) {
   $("bj-dtext").addEventListener("blur", () => api.notebook.flush());
   $("bj-dprev").onclick = () => { diaryOff--; renderDiaryPage(); };
   $("bj-dnext").onclick = () => { diaryOff = Math.min(0, diaryOff + 1); renderDiaryPage(); };
-  // 頁面上往上滑（到底）＝下一頁、往下滑（在頂）＝上一頁
+  // 頁面上往下滑（在頂）＝上一頁。
+  // 2026-12-04 使用者：往上滑到底就停在底，不要切到下一個頁籤——拿掉「到底再往上滑＝下一頁」，下一頁只能點書籤。
   {
     let sy = null, st = 0;
     const box = $("bj-pages");
@@ -661,10 +662,8 @@ export function init(a) {
       if (sy == null || e.target.closest("textarea")) { sy = null; return; }
       const dy = e.changedTouches[0].clientY - sy, pg = box.querySelector(`.bj-page[data-page="${curPage}"]`);
       sy = null;
-      const atBottom = pg.scrollTop + pg.clientHeight >= pg.scrollHeight - 2, atTop = st <= 0;
-      const i = PAGES.indexOf(curPage);
-      if (dy < -70 && atBottom && i < PAGES.length - 1) flipTo(PAGES[i + 1]);
-      else if (dy > 70 && atTop && i > 0) flipTo(PAGES[i - 1]);
+      const atTop = st <= 0, i = PAGES.indexOf(curPage);
+      if (dy > 70 && atTop && i > 0 && pg) flipTo(PAGES[i - 1]);
     }, { passive: true });
   }
   wireHandle();
